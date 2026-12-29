@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG: AislopConfig = {
 		maxFileLoc: 400,
 		maxNesting: 5,
 		maxParams: 6,
+		knip: "auto",
 	},
 	lint: {
 		typecheck: false,
@@ -41,6 +42,9 @@ export const DEFAULT_CONFIG: AislopConfig = {
 		audit: true,
 		auditTimeout: 25000,
 	},
+	imports: {
+		provided: [],
+	},
 	scoring: {
 		weights: {
 			format: 0.3,
@@ -60,11 +64,17 @@ export const DEFAULT_CONFIG: AislopConfig = {
 	ci: {
 		failBelow: 70,
 		format: "json",
+		failOnMissingTools: false,
 	},
 	telemetry: {
 		enabled: true,
 	},
+	fix: {
+		checks: [],
+		checkTimeoutMs: 120_000,
+	},
 	rules: {},
+	overrides: [],
 };
 
 export const GITHUB_WORKFLOW_DIR = ".github/workflows";

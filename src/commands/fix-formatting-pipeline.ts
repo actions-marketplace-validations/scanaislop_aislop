@@ -7,6 +7,10 @@ import {
 } from "../engines/format/dotnet-format.js";
 import { fixGenericFormatter, runGenericFormatter } from "../engines/format/generic.js";
 import { fixGofmt, runGofmt } from "../engines/format/gofmt.js";
+import { fixJavaFormat, runJavaFormat } from "../engines/format/java-format.js";
+import { fixScalaFormat, runScalaFormat } from "../engines/format/scala-format.js";
+import { detectJavaFormatStyle } from "../engines/java-targets.js";
+import { hasScalafmtConfig } from "../engines/scala-targets.js";
 import { fixRuffFormat, runRuffFormat } from "../engines/format/ruff-format.js";
 import { log } from "../ui/logger.js";
 import type { PipelineDeps } from "./fix-pipeline.js";
@@ -55,7 +59,7 @@ export const runFormattingStep = async (deps: PipelineDeps): Promise<void> => {
 			() => fixRuffFormat(deps.context),
 		);
 	} else if (deps.projectInfo.languages.includes("python")) {
-		log.warn("Python detected but ruff is not installed; skipping Python formatting fixes.");
+		log.warn("Python engine unavailable on this platform; skipping Python formatting fixes.");
 	}
 
 	if (deps.projectInfo.languages.includes("go") && deps.projectInfo.installedTools.gofmt) {
@@ -68,7 +72,11 @@ export const runFormattingStep = async (deps: PipelineDeps): Promise<void> => {
 		log.warn("Go detected but gofmt is not installed; skipping Go formatting fixes.");
 	}
 
-	if (deps.projectInfo.languages.includes("rust") && deps.projectInfo.installedTools.rustfmt) {
+	if (
+		deps.projectInfo.languages.includes("rust") &&
+		deps.projectInfo.installedTools.cargo &&
+		deps.projectInfo.installedTools.rustfmt
+	) {
 		if (isScopedFix(deps.context)) {
 			deps.skipStep?.("Formatting (rust)", CANNOT_SCOPE_REASON);
 		} else {
@@ -79,7 +87,9 @@ export const runFormattingStep = async (deps: PipelineDeps): Promise<void> => {
 			);
 		}
 	} else if (deps.projectInfo.languages.includes("rust")) {
-		log.warn("Rust detected but rustfmt is not installed; skipping Rust formatting fixes.");
+		log.warn(
+			"Rust detected but cargo or rustfmt is not installed; skipping Rust formatting fixes.",
+		);
 	}
 
 	if (deps.projectInfo.languages.includes("ruby") && deps.projectInfo.installedTools.rubocop) {
@@ -109,7 +119,41 @@ export const runFormattingStep = async (deps: PipelineDeps): Promise<void> => {
 		log.warn("PHP detected but php-cs-fixer is not installed; skipping PHP formatting fixes.");
 	}
 
+	await runJavaFormattingStep(deps);
+
+	await runScalaFormattingStep(deps);
+
 	await runNativeFormattingSteps(deps);
+};
+
+const runJavaFormattingStep = async (deps: PipelineDeps): Promise<void> => {
+	if (!deps.projectInfo.languages.includes("java")) return;
+	if (detectJavaFormatStyle(deps.context.rootDirectory) === null) return;
+	if (!deps.projectInfo.installedTools["google-java-format"]) {
+		log.warn(
+			"Java uses google-java-format but it is not installed; skipping Java formatting fixes.",
+		);
+		return;
+	}
+	await deps.runStep(
+		"Formatting (java)",
+		() => runJavaFormat(deps.context),
+		() => fixJavaFormat(deps.context),
+	);
+};
+
+const runScalaFormattingStep = async (deps: PipelineDeps): Promise<void> => {
+	if (!deps.projectInfo.languages.includes("scala")) return;
+	if (!hasScalafmtConfig(deps.context.rootDirectory)) return;
+	if (!deps.projectInfo.installedTools.scalafmt) {
+		log.warn("Scala uses scalafmt but it is not installed; skipping Scala formatting fixes.");
+		return;
+	}
+	await deps.runStep(
+		"Formatting (scala)",
+		() => runScalaFormat(deps.context),
+		() => fixScalaFormat(deps.context),
+	);
 };
 
 const runNativeFormattingSteps = async (deps: PipelineDeps): Promise<void> => {

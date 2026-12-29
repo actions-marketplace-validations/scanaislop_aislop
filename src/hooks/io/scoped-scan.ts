@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { findConfigDir, loadConfig, RULES_FILE } from "../../config/index.js";
+import { findConfigDir, loadConfig, RULES_FILE, resolveConfigFile } from "../../config/index.js";
+import { dedupeUnusedImports } from "../../engines/import-dedupe.js";
 import { runEngines } from "../../engines/orchestrator.js";
 import type { Diagnostic, EngineContext, EngineName } from "../../engines/types.js";
 import { calculateScore } from "../../scoring/index.js";
@@ -80,7 +81,7 @@ export const runScopedScan = async (
 		sourceFiles: projectSourceFiles,
 	});
 	const configDir = findConfigDir(rootDirectory);
-	const rulesPath = configDir ? path.join(configDir, RULES_FILE) : undefined;
+	const rulesPath = configDir ? resolveConfigFile(configDir, RULES_FILE) : undefined;
 	const enumeratedPaths = new Set(
 		projectCandidates.map((filePath) => path.resolve(rootDirectory, filePath)),
 	);
@@ -116,8 +117,15 @@ export const runScopedScan = async (
 				),
 			]),
 		],
+		candidateFiles: scopedCandidates,
+		projectCandidateFiles: projectCandidates,
+		excludePatterns,
+		includePatterns: config.include,
 		installedTools: project.installedTools,
 		config: {
+			overrides: config.overrides,
+			rules: config.rules,
+			imports: config.imports,
 			quality: config.quality,
 			// Agent hooks run automatically when an editor changes a file. Keep this
 			// path hook-safe: no network audits, no typecheck subprocesses, and no
@@ -139,10 +147,14 @@ export const runScopedScan = async (
 	};
 
 	const results = await runEngines(context, enabled);
-	const diagnostics = applyRuleSeverities(
-		results.flatMap((result) => result.diagnostics),
-		config.rules,
-	);
+	const adjusted = results.map((result) => ({
+		...result,
+		diagnostics: applyRuleSeverities(
+			result.diagnostics,
+			config.overrides.length ? {} : config.rules,
+		),
+	}));
+	const diagnostics = dedupeUnusedImports(adjusted).flatMap((result) => result.diagnostics);
 	const { score } = calculateScore(
 		diagnostics,
 		config.scoring.weights,

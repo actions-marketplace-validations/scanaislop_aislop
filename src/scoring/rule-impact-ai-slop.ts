@@ -59,9 +59,13 @@ export const AI_SLOP_RULE_SCORE_IMPACTS: Record<string, RuleScoreImpact> = {
 	"ai-slop/ts-directive": style(
 		"TypeScript suppressions need review, but individual directives can be intentional debt.",
 	),
+	"ai-slop/unknown-directive": style(
+		"A misspelled suppression is a config mistake; surface it without heavy scoring impact.",
+	),
 	"ai-slop/narrative-comment": style(
 		"Narrative comments are cleanup/style findings rather than defects.",
 	),
+	"ai-slop/duplicate-requirement": mechanical("Identical dependency entries are redundant."),
 	"ai-slop/duplicate-import": mechanical("Duplicate imports are mechanical cleanup."),
 	"ai-slop/hardcoded-url": advisory(
 		"Hardcoded URLs are medium-confidence config signals and can be intentional canonical URLs.",
@@ -135,6 +139,12 @@ export const AI_SLOP_RULE_SCORE_IMPACTS: Record<string, RuleScoreImpact> = {
 	),
 	"ai-slop/csharp-broad-catch": standard(
 		"catch (Exception) buries specific failures, though it is sometimes intentional at boundaries.",
+	),
+	"ai-slop/java-broad-throws": standard(
+		"throws Exception hides which failures callers must handle, though framework callbacks sometimes require it.",
+	),
+	"ai-slop/scala-broad-catch": standard(
+		"catching Throwable or Exception buries specific failures, though it is sometimes intentional at boundaries.",
 	),
 	"ai-slop/csharp-linq-count": advisory(
 		"Comparing .Count() to 0/1 is a readability/perf idiom signal, often harmless.",

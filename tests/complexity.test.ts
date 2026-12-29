@@ -118,7 +118,7 @@ describe("checkComplexity — file too large", () => {
 		const diagnostics = await checkComplexity(makeContext([filePath], { maxFileLoc: 10 }));
 		const fileDiags = diagnostics.filter((d) => d.rule === "complexity/file-too-large");
 		expect(fileDiags).toHaveLength(1);
-		expect(fileDiags[0].message).toContain("max: 15");
+		expect(fileDiags[0].message).toContain("limit: 15");
 	});
 
 	it("applies a 10% buffer over maxFileLoc to .ts files (no JSX multiplier)", async () => {
@@ -141,7 +141,7 @@ describe("checkComplexity — file too large", () => {
 		const fileDiags = diagnostics.filter((d) => d.rule === "complexity/file-too-large");
 		expect(fileDiags).toHaveLength(1);
 		expect(fileDiags[0].filePath).toContain("big.cpp");
-		expect(fileDiags[0].message).toContain("max: 25");
+		expect(fileDiags[0].message).toContain("limit: 25");
 	});
 
 	it("points oversized C++ files at the component-as-translation-unit pattern", async () => {
@@ -297,6 +297,38 @@ describe("analyzeFunctions: braces inside strings/comments don't skew length", (
 	});
 });
 
+describe("analyzeFunctions: Rust braces inside strings/comments don't skew length", () => {
+	const lengthOf = (body: string[]): number | undefined => {
+		const content = ["fn f() {", ...body, "}", "fn after() {", "    2", "}"].join("\n");
+		return analyzeFunctions(content, ".rs").find((f) => f.name === "f")?.lineCount;
+	};
+
+	it("ignores braces in comments", () => {
+		expect(lengthOf(["    // a { in a comment", "    let a = 1;"])).toBe(4);
+		expect(lengthOf(["    /* outer /* nested { */ still } comment */", "    let a = 1;"])).toBe(4);
+	});
+
+	it("ignores braces in string, raw string and char literals", () => {
+		expect(lengthOf(['    let a = "${";'])).toBe(3);
+		expect(lengthOf(['    let a = r#"{ "quoted" "#;'])).toBe(3);
+		expect(lengthOf(["    let a = '{';", "    let b = b'{';"])).toBe(4);
+	});
+
+	it("does not treat lifetimes as char literals", () => {
+		const content = [
+			"fn f(x: &'static str) -> &'static str {",
+			"    let c = '{';",
+			"    'outer: loop { break 'outer; }",
+			"    x",
+			"}",
+			"fn after() {",
+			"    2",
+			"}",
+		].join("\n");
+		expect(analyzeFunctions(content, ".rs").find((f) => f.name === "f")?.lineCount).toBe(5);
+	});
+});
+
 describe("analyzeFunctions: Python end-detection uses masked lines", () => {
 	it("does not truncate a Python function at a comment dedented to column 0", () => {
 		const content = [
@@ -342,6 +374,19 @@ describe("checkComplexity — too many parameters", () => {
 		expect(paramDiags[0].severity).toBe("warning");
 		expect(paramDiags[0].detail).toContain("manyParams");
 		expect(paramDiags[0].message).toContain("3");
+	});
+
+	it("counts a destructured object or array parameter as one parameter", async () => {
+		const content = [
+			"export function Stepper({ label, value, min, max, onChange, format, step = 1 }: Props) {",
+			"  return null;",
+			"}",
+			"export const Pair = ([a, b, c, d, e, f, g]: number[], opts = [1, 2, 3]) => a;",
+		].join("\n");
+		const filePath = writeFile("destructured-params.tsx", content);
+		const diagnostics = await checkComplexity(makeContext([filePath], { maxParams: 2 }));
+		const paramDiags = diagnostics.filter((d) => d.rule === "complexity/too-many-params");
+		expect(paramDiags).toHaveLength(0);
 	});
 
 	it("counts parameters correctly for 0-param functions", async () => {
@@ -1304,5 +1349,49 @@ describe("analyzeFunctions: C++ member-initializer lists", () => {
 		].join("\n");
 		const ctor = analyzeFunctions(src, ".cpp").find((f) => f.name === "Widget::Widget");
 		expect(ctor?.lineCount).toBe(7);
+	});
+});
+
+describe("checkComplexity: size messages", () => {
+	it("states the line count that triggers a file-too-large finding", async () => {
+		const filePath = writeFile("big.ts", makeLines(15, "const x = 1;"));
+		const diagnostics = await checkComplexity(makeContext([filePath], { maxFileLoc: 10 }));
+		const finding = diagnostics.find((d) => d.rule === "complexity/file-too-large");
+		expect(finding?.message).toBe("File too large (limit: 10, flagged above 11 lines)");
+	});
+
+	it("states the line count that triggers a function-too-long finding", async () => {
+		const filePath = writeFile("long.ts", `function longOne() {\n${makeLines(90)}\n}\n`);
+		const diagnostics = await checkComplexity(makeContext([filePath]));
+		const finding = diagnostics.find((d) => d.rule === "complexity/function-too-long");
+		expect(finding?.message).toBe("Function too long (limit: 80, flagged above 88 lines)");
+	});
+});
+
+describe("function boundaries in component and template code", () => {
+	it.each([".tsx", ".jsx"])("keeps callback JSX closing tags visible in %s", (ext) => {
+		const code = [
+			"function Playground({ opts }) {",
+			"  return (<div>{opts.map((p) => <b>{p}</b>)}</div>);",
+			"}",
+			"function Filler() {",
+			...Array(200).fill("  work();"),
+			"}",
+		].join("\n");
+		const [first, second] = analyzeFunctions(code, ext);
+		expect(first?.lineCount).toBe(3);
+		expect(second?.lineCount).toBe(202);
+	});
+
+	it("ignores unbalanced template delimiters in Rust strings", () => {
+		const text = [
+			"fn check(s: &str) -> bool {",
+			'  s.contains("{{") || s.contains("{%")',
+			"}",
+			"fn next() {",
+			"  call();",
+			"}",
+		];
+		expect(analyzeFunctions(text.join("\n"), ".rs")[0]?.lineCount).toBe(3);
 	});
 });

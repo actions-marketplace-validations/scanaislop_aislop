@@ -2,12 +2,15 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { findConfigDir, loadConfig, RULES_FILE } from "../config/index.js";
+import { findConfigDir, loadConfig, RULES_FILE, resolveConfigFile } from "../config/index.js";
+import { dedupeUnusedImports } from "../engines/import-dedupe.js";
 import { runEngines } from "../engines/orchestrator.js";
+import { requireConfiguredRuff } from "../engines/python-targets.js";
 import type { Diagnostic, EngineContext, EngineName } from "../engines/types.js";
 import { readBaseline } from "../hooks/quality-gate/baseline.js";
 import { assessDiagnostic, summarizeFindingAssessments } from "../output/finding-assessment.js";
 import { calculateScore } from "../scoring/index.js";
+import { siteUrl } from "../ui/site-url.js";
 import { discoverProject } from "../utils/discover.js";
 import { toPosix } from "../utils/paths.js";
 
@@ -34,13 +37,16 @@ const buildEngineContext = (
 	config: ReturnType<typeof loadConfig>,
 ): EngineContext => {
 	const configDir = findConfigDir(rootDirectory);
-	const rulesPath = configDir ? path.join(configDir, RULES_FILE) : undefined;
+	const rulesPath = configDir ? resolveConfigFile(configDir, RULES_FILE) : undefined;
 	return {
 		rootDirectory,
 		languages: project.languages,
 		frameworks: project.frameworks,
 		installedTools: project.installedTools,
 		config: {
+			overrides: config.overrides,
+			rules: config.rules,
+			imports: config.imports,
 			quality: config.quality,
 			security: config.security,
 			lint: config.lint,
@@ -89,11 +95,12 @@ const summariseDiagnostics = (diagnostics: Diagnostic[], rootDirectory: string) 
 };
 
 const runScan = async (cwd: string) => {
-	const project = await discoverProject(cwd);
 	const config = loadConfig(cwd);
+	const project = await discoverProject(cwd, [], { ruff: config.lint.ruff });
+	requireConfiguredRuff(config, project);
 	const context = buildEngineContext(project.rootDirectory, project, config);
 	const enabled = enabledEnginesFromConfig(config);
-	const results = await runEngines(context, enabled);
+	const results = dedupeUnusedImports(await runEngines(context, enabled));
 	const diagnostics = results.flatMap((r) => r.diagnostics);
 	const { score } = calculateScore(
 		diagnostics,
@@ -235,7 +242,7 @@ export const aislopWhyTool = {
 export const handleAislopWhy = (input: z.infer<typeof aislopWhyInputSchema>) => {
 	const ruleId = input.rule_id.trim();
 	const [engine, slug] = ruleId.split("/");
-	const docs = slug ? `https://scanaislop.com/patterns#${slug}` : "https://scanaislop.com/patterns";
+	const docs = siteUrl(slug ? `/patterns#${slug}` : "/patterns", "rule-docs", "mcp");
 	return {
 		id: ruleId,
 		engine: engine ?? "unknown",

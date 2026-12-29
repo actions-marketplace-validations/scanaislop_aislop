@@ -5,6 +5,7 @@ The same CLI is published to npm, Homebrew, and PyPI. Pick whichever fits your s
 | Channel | Command | Notes |
 |---|---|---|
 | npm / npx | `npx aislop@latest scan` | No install; optional native tools are described below |
+| Bun / bunx | `bunx aislop@latest scan` | No install; Bun-only projects use `bun audit` for the dependency audit |
 | Homebrew | `brew install scanaislop/tap/aislop` | macOS / Linux; pulls Node as a dependency |
 | Python / pipx | `pipx install aislop` | Isolated env; needs Node on `PATH` |
 
@@ -12,6 +13,9 @@ The same CLI is published to npm, Homebrew, and PyPI. Pick whichever fits your s
 
 ```bash
 npx aislop scan
+
+# Bun
+bunx aislop scan
 ```
 
 ## Install as a dev dependency
@@ -25,12 +29,16 @@ yarn add --dev aislop
 
 # pnpm
 pnpm add -D aislop
+
+# bun
+bun add -d aislop
 ```
 
 ## Global install
 
 ```bash
 npm install -g aislop
+# or: bun add -g aislop
 aislop scan
 ```
 
@@ -87,6 +95,18 @@ npx --yes --package=aislop@latest aislop-tools
 
 The command exits non-zero if a supported binary cannot be installed. Run `aislop doctor` afterwards to verify the tools available to each engine.
 
+## Optional Java tools
+
+With JDK 21 or newer on `PATH`, install pinned, checksum-verified google-java-format, PMD, and Checkstyle distributions:
+
+```bash
+aislop-tools --java
+# Or with npx:
+npx --yes --package=aislop@latest aislop-tools --java
+```
+
+Existing executable system installations take precedence. Java formatting still requires a build-file opt-in, and Checkstyle uses the project's configuration. Run `aislop doctor` to check availability.
+
 ## External tools
 
 Some checks depend on tools already installed on your machine:
@@ -95,6 +115,8 @@ Some checks depend on tools already installed on your machine:
 - `cargo`, `clippy` (Rust)
 - `rubocop` (Ruby)
 - `phpcs`, `php-cs-fixer` (PHP)
+- `pmd`, plus `google-java-format` and `checkstyle` when the project uses them (Java). Install them with `aislop-tools --java` and JDK 21+, or use compatible system installations.
+- `scalafmt` when the project has a `.scalafmt.conf` (Scala, needs a JRE)
 - `.NET SDK`, `roslynator`, `jb` (C#)
 - `cppcheck`, `clang-format`, `clang-tidy` (C/C++)
 
@@ -138,3 +160,7 @@ Run `aislop doctor` to see what is available on your system.
 ## Requirements
 
 - **Node.js** >= 20
+
+### Optional JVM security tools
+
+With JDK 21+ on PATH, run `aislop-tools --jvm-security` to download pinned, checksum-verified SpotBugs, find-sec-bugs, and OWASP Dependency-Check distributions. These analyzers support compiled Java and Scala projects. Live execution is opt-in; see [JVM analysis](jvm-analysis.md).

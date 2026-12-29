@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 const PROVIDER_PROBE_TIMEOUT_MS = 1200;
 
-export type AgentProviderId = "codex" | "claude" | "opencode";
+export type AgentProviderId = "codex" | "claude" | "opencode" | "pi";
 export type AgentProviderSelection = AgentProviderId | "auto";
 
 export interface AgentProvider {
@@ -43,6 +43,7 @@ export const PROVIDERS: AgentProvider[] = [
 			"-p",
 			"--output-format",
 			"stream-json",
+			"--verbose",
 			"--max-turns",
 			String(opts.maxTurns),
 			prompt,
@@ -55,6 +56,15 @@ export const PROVIDERS: AgentProvider[] = [
 		loginCommand: { command: "opencode", args: ["auth", "login"] },
 		loginHint: "Run `opencode auth login`.",
 		buildArgs: (prompt) => ["run", prompt],
+	},
+	{
+		id: "pi",
+		label: "Pi",
+		bin: "pi",
+		// pi has no non-interactive auth probe, so auth is treated as unknown.
+		loginCommand: { command: "pi", args: ["/login"] },
+		loginHint: "Run `pi` and use `/login`, or export a provider API key (e.g. ANTHROPIC_API_KEY).",
+		buildArgs: (prompt) => ["--mode", "json", "--no-session", "-p", prompt],
 	},
 ];
 
@@ -84,7 +94,8 @@ const checkAuth = (provider: AgentProvider): boolean | null => {
 		encoding: "utf-8",
 		timeout: PROVIDER_PROBE_TIMEOUT_MS,
 	});
-	return (provider.authCheck.okExitCodes ?? [0]).includes(result.status ?? 1);
+	if (result.error || result.status === null) return null;
+	return (provider.authCheck.okExitCodes ?? [0]).includes(result.status);
 };
 
 export const getProviderStatuses = (): ProviderStatus[] =>

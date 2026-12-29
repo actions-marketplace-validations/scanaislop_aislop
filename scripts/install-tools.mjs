@@ -1,22 +1,18 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import AdmZip from "adm-zip";
-import * as tar from "tar";
+import { digestOf, downloadFile } from "./tool-downloads.mjs";
+import { installJavaTools, installJvmSecurityTools } from "./install-java-tools.mjs";
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const PACKAGE_ROOT = path.resolve(path.dirname(THIS_FILE), "..");
 const TOOLS_BIN_DIR = path.join(PACKAGE_ROOT, "tools", "bin");
 const TOOLS_ANALYZERS_DIR = path.join(PACKAGE_ROOT, "tools", "analyzers");
-const USER_AGENT = "aislop-installer";
-const DOWNLOAD_ATTEMPTS = 3;
-const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 // Pinned Roslyn analyzer packages whose rules feed the C# lint engine.
 // (AsyncFixer01-03, MA0040/42/45, IDISP001: see RELEVANT_IDS in lint/dotnet.ts).
@@ -51,29 +47,6 @@ const ANALYZER_PACKAGES = [
 const PLATFORM_KEY = `${process.platform}-${process.arch}`;
 
 const TOOL_DEFINITIONS = [
-	{
-		name: "ruff",
-		repo: "astral-sh/ruff",
-		version: "0.15.4",
-		tag: "0.15.4",
-		binaryName: "ruff",
-		assets: {
-			"darwin-arm64": ["ruff-aarch64-apple-darwin.tar.gz"],
-			"darwin-x64": ["ruff-x86_64-apple-darwin.tar.gz"],
-			"linux-arm64": ["ruff-aarch64-unknown-linux-gnu.tar.gz"],
-			"linux-x64": ["ruff-x86_64-unknown-linux-gnu.tar.gz"],
-			"win32-arm64": ["ruff-aarch64-pc-windows-msvc.zip"],
-			"win32-x64": ["ruff-x86_64-pc-windows-msvc.zip"],
-		},
-		sha256: {
-			"darwin-arm64": "2d63cc9fd12c9cc3b524563bbeb50470cf3f68f3194002228a417a53a2a56164",
-			"darwin-x64": "f40e16784c867b60850fbe96a2cccd123589c90d6db71ad8ade62efdeabccc84",
-			"linux-arm64": "7e436cedadb1bac0166448b05c0b5d69bb1d7879b0b26696bfc198ebdffb7b2f",
-			"linux-x64": "6e24501f753416bc84456383ccf62239889ab9fec8318549db9bee791612bd85",
-			"win32-arm64": "7de874b0d667fe04c2cd15629c19baff6dfff55e1fd99dfb14cb9850b09e7a20",
-			"win32-x64": "ca4db783ce3a1b942e67aa4002ca9f3c6ff1b150a85cb4ca1345c4299ad12a0f",
-		},
-	},
 	{
 		name: "golangci-lint",
 		repo: "golangci/golangci-lint",
@@ -123,40 +96,9 @@ const withExecutableExtension = (name) => (isWindows ? `${name}.exe` : name);
 const info = (message) => console.error(`[aislop] ${message}`);
 const warn = (message) => console.error(`[aislop] ${message}`);
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const downloadError = (message, retryable) =>
-	Object.assign(new Error(message), { retryable });
-
-const downloadFile = async (url, destination) => {
-	let lastError = null;
-	for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
-		try {
-			const response = await fetch(url, {
-				headers: { "User-Agent": USER_AGENT },
-			});
-			if (response.ok && response.body) {
-				await pipeline(
-					Readable.fromWeb(response.body),
-					fs.createWriteStream(destination),
-				);
-				return;
-			}
-			const message = `Failed to download ${url} (${response.status})`;
-			lastError = downloadError(message, RETRYABLE_HTTP_STATUSES.has(response.status));
-			if (!lastError.retryable) throw lastError;
-		} catch (error) {
-			lastError = error instanceof Error ? error : new Error(String(error));
-			if (lastError.retryable === false || attempt === DOWNLOAD_ATTEMPTS) break;
-		}
-		await sleep(400 * attempt);
-	}
-	throw lastError ?? new Error(`Failed to download ${url}`);
-};
-
-const extractArchive = async (archivePath, extractDir) => {
+const extractArchive = (archivePath, extractDir) => {
 	if (archivePath.endsWith(".tar.gz")) {
-		await tar.x({ file: archivePath, cwd: extractDir });
+		execFileSync("tar", ["-xzf", archivePath, "-C", extractDir]);
 		return;
 	}
 	if (archivePath.endsWith(".zip")) {
@@ -213,12 +155,6 @@ const findBinary = (rootDir, binaryName) => {
 	return null;
 };
 
-const digestOf = async (filePath, algorithm, encoding) => {
-	const hash = createHash(algorithm);
-	for await (const chunk of fs.createReadStream(filePath)) hash.update(chunk);
-	return hash.digest(encoding);
-};
-
 const installTool = async (tool) => {
 	const assetNames = tool.assets[PLATFORM_KEY];
 	if (!assetNames || assetNames.length === 0) {
@@ -252,7 +188,7 @@ const installTool = async (tool) => {
 		if (actualSha256 !== tool.sha256[PLATFORM_KEY]) {
 			throw new Error(`SHA-256 mismatch for ${tool.name} ${tool.version}`);
 		}
-		await extractArchive(archivePath, extractDir);
+		extractArchive(archivePath, extractDir);
 
 		const extractedBinary = findBinary(
 			extractDir,
@@ -336,6 +272,20 @@ const installAnalyzers = async () => {
 };
 
 const main = async () => {
+	const args = process.argv.slice(2);
+	if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
+		console.log("Usage: aislop-tools [--java | --jvm-security]\n  Default: golangci-lint, and C# analyzers\n  --java: google-java-format, PMD, and Checkstyle (requires JDK 21+)\n  --jvm-security: SpotBugs, find-sec-bugs, and OWASP Dependency-Check (requires JDK 21+)");
+		return;
+	}
+	if (args.length === 1 && args[0] === "--java") {
+		await installJavaTools(PACKAGE_ROOT);
+		return;
+	}
+	if (args.length === 1 && args[0] === "--jvm-security") {
+		await installJvmSecurityTools(PACKAGE_ROOT);
+		return;
+	}
+	if (args.length > 0) throw new Error(`Unknown options: ${args.join(" ")}. Run aislop-tools --help.`);
 	const failures = [];
 	for (const tool of TOOL_DEFINITIONS) {
 		try {

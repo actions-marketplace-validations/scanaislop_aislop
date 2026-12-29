@@ -1,5 +1,6 @@
 import os from "node:os";
 import { APP_VERSION } from "../version.js";
+import { consumeDailyBudget, resolveBudgetPath } from "./budget.js";
 import { detectInstallChannel, isCiEnv } from "./env.js";
 import { ensureInstallId, resolveInstallIdPath } from "./identity.js";
 import { redactProperties } from "./redaction.js";
@@ -14,6 +15,7 @@ type EventName =
 	| "cli_installed"
 	| "cli_command_started"
 	| "cli_command_completed"
+	| "cli_command_failed"
 	| "mcp_server_started"
 	| "mcp_tool_called"
 	| "hook_scan_completed";
@@ -73,10 +75,8 @@ export const track = (input: TrackInput): TrackResult => {
 	if (isDebug()) {
 		const compact = JSON.stringify({ event: input.event, properties: clean });
 		process.stderr.write(`[telemetry] ${compact}\n`);
-		if (dropped.length > 0) {
-			for (const key of dropped) {
-				process.stderr.write(`[telemetry] dropped non-allowlisted property: ${key}\n`);
-			}
+		for (const key of dropped) {
+			process.stderr.write(`[telemetry] dropped non-allowlisted property: ${key}\n`);
 		}
 	}
 
@@ -84,11 +84,15 @@ export const track = (input: TrackInput): TrackResult => {
 		return { installCreated };
 	}
 
+	if (!consumeDailyBudget(resolveBudgetPath(resolveInstallIdPath()))) {
+		return { installCreated };
+	}
+
 	const payload = {
 		api_key: POSTHOG_KEY,
 		event: input.event,
 		distinct_id: cachedInstallId,
-		properties: clean,
+		properties: { ...clean, $process_person_profile: false },
 		timestamp: new Date().toISOString(),
 	};
 

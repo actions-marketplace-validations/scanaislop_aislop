@@ -16,6 +16,7 @@ const SCAN_FLAGS = [
 	"--format <format>",
 	"--include <patterns>",
 	"--exclude <patterns>",
+	"--explain-scope",
 ];
 
 const FIX_AGENT_FLAGS = [
@@ -46,6 +47,9 @@ const FIX_FLAGS = [
 	"--staged",
 	"--base <ref>",
 	"-p, --prompt",
+	"--check <command>",
+	"--run-checks",
+	"--check-timeout <ms>",
 	...FIX_AGENT_FLAGS,
 ];
 
@@ -90,6 +94,7 @@ const CI_FLAGS = [
 	"--changes",
 	"--staged",
 	"--base <ref>",
+	"--strict-coverage",
 	"--human",
 	"--sarif",
 	"--format <format>",
@@ -272,6 +277,14 @@ export const COMMAND_REFERENCE: CommandReference[] = [
 		flags: HOOK_UNINSTALL_FLAGS,
 	},
 	{
+		command: "aislop baseline write [directory]",
+		summary: "Record current findings so ci fails only on new ones",
+	},
+	{
+		command: "aislop baseline prune [directory]",
+		summary: "Drop baseline entries for findings that were fixed",
+	},
+	{
 		command: "aislop badge [directory]",
 		summary: "Print score badge URL and README markdown",
 		flags: ["--owner <owner>", "--repo <repo>", "--json"],
@@ -310,8 +323,16 @@ export const FLAG_GUIDE_ROWS: DisplayRow[] = [
 	{ label: "--changes", value: "scan or gate files changed from HEAD or --base" },
 	{ label: "--staged", value: "scan or gate staged files" },
 	{ label: "--json", value: "emit machine-readable scan output" },
+	{ label: "--explain-scope", value: "explain file scope and exclusions, then exit" },
 	{ label: "--sarif", value: "emit SARIF for code scanning" },
 	{ label: "--safe", value: "only apply reversible fixes" },
-	{ label: "--provider", value: "choose auto, codex, claude, or opencode for local agent runs" },
+	{
+		label: "--check",
+		value: "explicit project check after fixes; enabled config checks run first",
+	},
+	{
+		label: "--provider",
+		value: "choose auto, codex, claude, opencode, or pi for local agent runs",
+	},
 	{ label: "--dry-run", value: "preview the action without writing changes" },
 ];

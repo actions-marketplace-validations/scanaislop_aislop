@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_CONFIG } from "../config/defaults.js";
-import { type AislopConfig, CONFIG_DIR, RULES_FILE } from "../config/index.js";
+import { type AislopConfig, CONFIG_DIR, RULES_FILE, resolveConfigFile } from "../config/index.js";
 import { loadArchitectureRules } from "../engines/architecture/rule-loader.js";
 import type { EngineName } from "../engines/types.js";
 import { getEngineLabel } from "../output/engine-info.js";
@@ -43,6 +43,7 @@ const primaryLanguage = (langs: Language[]): Language | null => {
 		"ruby",
 		"php",
 		"java",
+		"scala",
 		"csharp",
 		"cpp",
 	];
@@ -117,7 +118,7 @@ const planArchitecture = (ctx: PlanContext): ToolDecision => {
 	if (!ctx.config.engines.architecture) {
 		return { tool: "opt-in", status: "skipped", skipReason: "not configured" };
 	}
-	const rulesPath = path.join(ctx.rootDirectory, CONFIG_DIR, RULES_FILE);
+	const rulesPath = resolveConfigFile(path.join(ctx.rootDirectory, CONFIG_DIR), RULES_FILE);
 	if (!fs.existsSync(rulesPath)) {
 		return { tool: "opt-in", status: "skipped", skipReason: "no rules file" };
 	}
@@ -147,8 +148,8 @@ const ENGINE_ORDER: EngineName[] = [
 ];
 
 export const languageLabelFor = (info: ProjectInfo): string => {
-	const langs = info.languages.filter((l) => l !== "java"); // java is a signal-only placeholder
-	if (langs.length === 0) return info.languages[0] ?? "unknown";
+	const langs = info.languages;
+	if (langs.length === 0) return "unknown";
 	if (langs.length === 1) return langs[0];
 	const primary = primaryLanguage(langs);
 	return primary ? `${primary} (mixed)` : "mixed";

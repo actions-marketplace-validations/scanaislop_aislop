@@ -5,11 +5,16 @@ import type { Coverage, ProjectInfo } from "../utils/discover.js";
 import { APP_VERSION } from "../version.js";
 
 export const coverageReason = (c: Coverage): string => {
+	if (c.failedEngines?.length)
+		return `Score withheld because these checks failed: ${c.failedEngines.join(", ")}.`;
+	if (c.scope?.incomplete) {
+		return "Strict coverage failed. Inspect coverage.scope in CI JSON and run aislop scan --explain-scope.";
+	}
 	if (c.supportedFiles === 0 && c.dominantUnsupported) {
 		return `This repository is ${c.dominantUnsupported} (${c.unsupportedFiles} files), which aislop does not analyze. No score — it would not reflect this code.`;
 	}
 	if (c.supportedFiles === 0) {
-		return "No files in a language aislop analyzes (TypeScript, JavaScript, Python, Go, Rust, Ruby, PHP, Java). Nothing to score.";
+		return "No files in a language aislop analyzes (TypeScript, JavaScript, Python, Go, Rust, Ruby, PHP, Java, Scala). Nothing to score.";
 	}
 	const lang = c.dominantUnsupported ?? "an unsupported language";
 	const files = `${c.supportedFiles} supported file${c.supportedFiles === 1 ? "" : "s"}`;

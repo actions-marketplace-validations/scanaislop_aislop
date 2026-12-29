@@ -4,6 +4,7 @@ import { relativePosix } from "../../utils/paths.js";
 import { getSourceFilesWithExtras } from "../../utils/source-files.js";
 import { maskComments } from "../../utils/source-masker.js";
 import type { Diagnostic, EngineContext } from "../types.js";
+import { createLineCounter } from "./source-line.js";
 
 interface SecretPattern {
 	pattern: RegExp;
@@ -28,7 +29,7 @@ const SECRET_PATTERNS: SecretPattern[] = [
 	},
 	// Generic secrets/passwords
 	{
-		pattern: /(?:password|passwd|pwd|secret)\s*[:=]\s*["']([^"']{8,})["']/gi,
+		pattern: /(?:password|passwd|pwd|secret)\s*[:=]\s*(?:"([^"]{8,})"|'([^']{8,})')/gi,
 		name: "Hardcoded password/secret",
 		keywordPrefixed: true,
 	},
@@ -80,6 +81,9 @@ const isInsideStringLiteral = (content: string, matchIndex: number): boolean => 
 
 const PLACEHOLDER_EXACT = new Set(["changeme", "password", "secret", "xxx", "todo", "replace_me"]);
 const ENV_PLACEHOLDER_RE = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/;
+const ACTIONS_REFERENCE_RE =
+	/^\$\{\{\s*[A-Za-z_][\w-]*(?:\.[\w-]+|\[(?:'[\w-]+'|"[\w-]+")\])+\s*\}\}$/;
+const ACTIONS_FILE_RE = /(?:^\.github\/workflows\/[^/]+|(?:^|\/)action)\.ya?ml$/i;
 const PLACEHOLDER_URL_PARTS = new Set([
 	"example",
 	"host",
@@ -136,6 +140,69 @@ const FIXTURE_LINE_RE = /\b(?:fixture|mock|sample|seed|test)\b|(?:^|[^A-Za-z])B?
 const FIXTURE_VALUE_RE =
 	/^(?:password1!?\.?|passwd\+us3r\d+|sys@dmin-sample\d+|usr@mmtest\d+|test(?:ing)?[-_ ]?(?:password|secret)?\d*)$/i;
 const MASKED_SECRET_RE = /^[*xX]{6,}$/;
+const CREDENTIAL_WORD = "(?:client[-_ ]?)?(?:password|passwd|pwd|secret|pass)";
+const PLACEHOLDER_SHAPE_RE = new RegExp(
+	`^<(?:your[-_ ])?${CREDENTIAL_WORD}>$|^your[-_ ]${CREDENTIAL_WORD}(?:[-_ ]here)?$`,
+	"i",
+);
+const PROSE_WORD_RE = /^[\p{L}\p{N}\p{Pi}\p{Pf}'.,!?:;()-]+$/u;
+
+const UI_KEY_TOKENS = new Set([
+	"awaiting",
+	"caption",
+	"description",
+	"enter",
+	"error",
+	"forgot",
+	"help",
+	"hint",
+	"invalid",
+	"label",
+	"message",
+	"msg",
+	"placeholder",
+	"prompt",
+	"status",
+	"text",
+	"title",
+	"tooltip",
+	"waiting",
+]);
+const LOCALE_PATH_RE =
+	/(?:^|\/)(?:locales?|i18n|l10n|lang|langs|languages|translations?)\/|(?:^|\/)[a-z]{2}(?:[-_][A-Za-z]{2})?\.json$/i;
+const CREDENTIAL_MENTION_RE = /\b(?:password|passphrase|passcode|secret)s?\b/i;
+const PROMPT_TEXT_RE =
+	/\b(?:enter|type|confirm|provide|choose|create|reset|forgot|forgotten|change|update|incorrect|invalid|wrong|required|your|must|should|contain|contains|include|includes|least|characters?|minimum|maximum|match|matches|long)\b/i;
+
+const isHumanReadableText = (value: string): boolean => {
+	const words = value.trim().split(/\s+/);
+	if (words.length < 2 || !words.every((word) => PROSE_WORD_RE.test(word))) return false;
+	return /[^\p{ASCII}]/u.test(value) || /^\p{Lu}\p{Ll}/u.test(words[0]) || /[.!?:]$/.test(value);
+};
+
+const keyTokens = (key: string): string[] =>
+	key
+		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter(Boolean);
+
+const identifierAt = (content: string, index: number): string => {
+	let start = index;
+	while (start > 0 && /[\w$-]/.test(content[start - 1])) start -= 1;
+	let end = index;
+	while (end < content.length && /[\w$-]/.test(content[end])) end += 1;
+	return content.slice(start, end);
+};
+
+const isUiCopy = (relativePath: string, key: string, value: string): boolean => {
+	if (!isHumanReadableText(value)) return false;
+	return (
+		keyTokens(key).some((token) => UI_KEY_TOKENS.has(token)) ||
+		LOCALE_PATH_RE.test(relativePath) ||
+		(CREDENTIAL_MENTION_RE.test(value) && PROMPT_TEXT_RE.test(value))
+	);
+};
 
 const isPlaceholderCredentialUrl = (matchedText: string): boolean => {
 	const credentialMatch = matchedText.match(/^[a-z][a-z+.-]*:\/\/([^:@/\s]+):([^@/\s]+)@/i);
@@ -223,6 +290,12 @@ const shouldSkipSecretFinding = (
 	lineText: string,
 	matchedText: string,
 ): boolean => {
+	if (
+		name === "Hardcoded password/secret" &&
+		ACTIONS_FILE_RE.test(relativePath) &&
+		ACTIONS_REFERENCE_RE.test(matchedText)
+	)
+		return true;
 	if (name === "API key" && PUBLIC_POSTHOG_PROJECT_TOKEN_RE.test(matchedText)) return true;
 	if (
 		name === "Database connection string with credentials" &&
@@ -233,6 +306,7 @@ const shouldSkipSecretFinding = (
 	if (GENERATED_SECRET_RE.test(lineText) || GENERATED_SECRET_RE.test(matchedText)) return true;
 	if (isHeaderNameConstant(lineText, matchedText)) return true;
 	if (isFixtureSecret(relativePath, lineText, matchedText)) return true;
+	if (name === "Hardcoded password/secret" && PLACEHOLDER_SHAPE_RE.test(matchedText)) return true;
 	if (
 		(name === "Hardcoded password/secret" || name === "Authentication token") &&
 		isSymbolicConstantValue(matchedText)
@@ -261,15 +335,22 @@ export const scanSecrets = async (context: EngineContext): Promise<Diagnostic[]>
 
 		for (const { pattern, name, keywordPrefixed } of SECRET_PATTERNS) {
 			const regex = new RegExp(pattern.source, pattern.flags);
+			const lineAt = createLineCounter(content);
 
 			for (const match of content.matchAll(regex)) {
-				const matchedText = match[1] ?? match[0];
+				const matchedText = match[1] ?? match[2] ?? match[0];
 				const lineText = lineForMatch(content, match.index);
 				if (isPlaceholderValue(matchedText)) continue;
 				if (shouldSkipSecretFinding(relativePath, name, lineText, matchedText)) continue;
+				if (
+					name === "Hardcoded password/secret" &&
+					isUiCopy(relativePath, identifierAt(content, match.index), matchedText)
+				) {
+					continue;
+				}
 				if (keywordPrefixed && isInsideStringLiteral(content, match.index)) continue;
 
-				const line = content.slice(0, match.index).split("\n").length;
+				const line = lineAt(match.index);
 
 				diagnostics.push({
 					filePath: relativePath,

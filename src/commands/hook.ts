@@ -22,6 +22,7 @@ import type {
 	HookInstallResult,
 	HookUninstallResult,
 } from "../hooks/install/types.js";
+import { resolveHookRoot } from "../hooks/io/project-root.js";
 import { captureBaseline } from "../hooks/quality-gate/baseline.js";
 import { flushTelemetry } from "../telemetry/client.js";
 import {
@@ -281,12 +282,19 @@ export const hookRun = async (
 	process.exit(exitCode);
 };
 
-export const hookBaseline = async (): Promise<void> => {
-	const cwd = process.cwd();
+export const hookBaseline = async (): Promise<{ exitCode: number }> => {
+	const cwd = resolveHookRoot(process.cwd());
+	if (!cwd) {
+		process.stderr.write(
+			"hook baseline: no project found. Run it from a project directory, not the home directory or a filesystem root\n",
+		);
+		return { exitCode: 1 };
+	}
 	const result = await captureBaseline(cwd);
 	process.stdout.write(
 		renderHookBaseline({ score: result.score, fileCount: result.fileCount, path: result.path }),
 	);
+	return { exitCode: 0 };
 };
 
 export const renderHookBaseline = (input: {

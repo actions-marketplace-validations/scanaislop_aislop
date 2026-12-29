@@ -5,6 +5,7 @@ import { terminalLink } from "./link.js";
 import { renderHintLine } from "./logger.js";
 import { style, theme } from "./theme.js";
 import { padEnd } from "./width.js";
+import { siteUrl } from "./site-url.js";
 
 export { renderCommandReference } from "./command-reference.js";
 
@@ -29,6 +30,11 @@ const HOME_COMMANDS: HomeCommand[] = [
 	{ command: "aislop ci", summary: "Run the quality gate for CI", group: "Run" },
 	{ command: "aislop doctor", summary: "Check which engines can run here", group: "Run" },
 	{ command: "aislop init", summary: "Create config and optional CI workflow", group: "Setup" },
+	{
+		command: "aislop baseline write",
+		summary: "Accept current findings so ci fails only on new ones",
+		group: "Setup",
+	},
 	{
 		command: "aislop hook install",
 		summary: "Run aislop after coding-agent edits",
@@ -78,6 +84,7 @@ const renderHelpDetails = (): string =>
 		"   aislop fix [options] [directory]",
 		"   aislop ci [options] [directory]",
 		"   aislop init [options] [directory]",
+		"   aislop baseline write|prune [directory]",
 		"   aislop doctor [directory]",
 		"   aislop rules [directory]",
 		"   aislop badge [options] [directory]",
@@ -109,13 +116,16 @@ const renderHelpDetails = (): string =>
 		"",
 		` ${style(theme, "dim", "Fix flags")}`,
 		"   --safe           only reversible fixes",
+		"   --check          opt-in project check; repeat to run more",
+		"   --run-checks     explicitly enable configured project checks",
+		"   --check-timeout  per-check timeout in milliseconds",
 		"   --force          aggressive dependency and framework fixes",
 		"   --prompt         print an agent handoff prompt",
 		"   --codex          open Codex to fix remaining findings",
 		"   --claude         open Claude Code to fix remaining findings",
 		"",
 		` ${style(theme, "dim", "Agent flags")}`,
-		"   --provider       choose auto, codex, claude, or opencode",
+		"   --provider       choose auto, codex, claude, opencode, or pi",
 		"   --target-score   score to converge toward",
 		"   --in-place       edit the current worktree",
 		"   --apply          apply the accepted diff back",
@@ -126,7 +136,7 @@ const renderHelpDetails = (): string =>
 		` ${style(theme, "dim", "Agent commands")}`,
 		"   aislop agent plan             preview provider, worktree, findings, and publish actions",
 		"   aislop agent providers        show local provider status",
-		"   aislop agent connect          connect Codex, Claude Code, or OpenCode locally",
+		"   aislop agent connect          connect Codex, Claude Code, OpenCode, or Pi locally",
 		"   aislop agent use              set the repo-local default provider",
 		"   aislop agent switch           alias for agent use",
 		"   aislop agent monitor          watch git changes and stream scan cycles",
@@ -153,6 +163,7 @@ const renderHelpDetails = (): string =>
 		"   .gitignore       respected for untracked files",
 		"   --exclude        skip extra paths for this run",
 		"   --include        scan only matching paths for this run",
+		"   --explain-scope  show the file scope a scan would use",
 		"",
 		` ${style(theme, "dim", "More")}`,
 		"   aislop commands        show every command and major flag",
@@ -192,7 +203,7 @@ export const renderHome = (input: HomeRenderInput = {}): string => {
 	const version = input.version ?? APP_VERSION;
 	let out = renderHeader({ version, command: "--bare", context: [] });
 	out += `${renderCommandGroups().trimEnd()}\n`;
-	out += `\n ${style(theme, "dim", "Team platform")}\n   ${style(theme, "muted", "Gate every PR and share one standard across your team")}  ${style(theme, "accent", terminalLink("https://scanaislop.com"))}\n`;
+	out += `\n ${style(theme, "dim", "Team platform")}\n   ${style(theme, "muted", "Gate every PR and share one standard across your team")}  ${style(theme, "accent", terminalLink(siteUrl("/", "home-team-platform"), "https://scanaislop.com"))}\n`;
 	if (input.includeHelpDetails) {
 		out += `\n${renderHelpDetails().trimEnd()}\n`;
 		out += renderHintLine("Run aislop scan to scan your project");

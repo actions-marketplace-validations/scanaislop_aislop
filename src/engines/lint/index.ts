@@ -1,3 +1,5 @@
+import { findCompileCommandsDir } from "../cpp-targets.js";
+import { findMissingTools, type ToolRequirement, withMissingTools } from "../missing-tools.js";
 import type { Diagnostic, Engine, EngineContext, EngineResult } from "../types.js";
 import { runClangTidy } from "./clang-tidy.js";
 import { resolveCppLintConfig, runCppcheck } from "./cppcheck.js";
@@ -5,10 +7,52 @@ import { runDotnetLint } from "./dotnet.js";
 import { runExpoDoctor } from "./expo-doctor.js";
 import { runGenericLinter } from "./generic.js";
 import { runGolangciLint } from "./golangci.js";
+import { findProjectCheckstyleConfig, runCheckstyle, runPmd } from "./java.js";
 import { resolveCsharpLintConfig, runJbLint } from "./jb.js";
 import { runOxlint } from "./oxlint.js";
 import { runRuffLint } from "./ruff.js";
 import { runTypecheck } from "./typecheck.js";
+
+const csharpProjectLint = (context: EngineContext) => {
+	const csharp = resolveCsharpLintConfig(context);
+	return csharp.projectEvaluation ? csharp : null;
+};
+
+const LINT_TOOL_REQUIREMENTS: readonly ToolRequirement[] = [
+	{ language: "python", tool: "ruff" },
+	{ language: "go", tool: "golangci-lint" },
+	{ language: "rust", tool: "cargo" },
+	{ language: "rust", tool: "clippy-driver", label: "clippy" },
+	{ language: "ruby", tool: "rubocop" },
+	{ language: "java", tool: "pmd" },
+	{
+		language: "java",
+		tool: "checkstyle",
+		applies: (context) => findProjectCheckstyleConfig(context.rootDirectory) !== null,
+	},
+	{
+		language: "cpp",
+		tool: "cppcheck",
+		applies: (context) => resolveCppLintConfig(context).cppcheck,
+	},
+	{
+		language: "cpp",
+		tool: "clang-tidy",
+		applies: (context) =>
+			resolveCppLintConfig(context).clangTidy && findCompileCommandsDir(context) !== null,
+	},
+	{ language: "cpp", tool: "jb", applies: (context) => resolveCppLintConfig(context).jb },
+	{
+		language: "csharp",
+		tool: "roslynator",
+		applies: (context) => csharpProjectLint(context)?.roslynator === true,
+	},
+	{
+		language: "csharp",
+		tool: "jb",
+		applies: (context) => csharpProjectLint(context)?.jb === true,
+	},
+];
 
 // jb reports a Roslyn finding as "jb/<id>" and roslynator as "dotnet/<id>"; when
 // a project both references one of aislop's bundled analyzers AND jb runs it, the
@@ -93,12 +137,24 @@ export const lintEngine: Engine = {
 			promises.push(runGolangciLint(context));
 		}
 
-		if (languages.includes("rust") && installedTools.cargo) {
+		if (languages.includes("rust") && installedTools.cargo && installedTools["clippy-driver"]) {
 			promises.push(runGenericLinter(context, "rust"));
 		}
 
 		if (languages.includes("ruby") && installedTools.rubocop) {
 			promises.push(runGenericLinter(context, "ruby"));
+		}
+
+		if (languages.includes("java") && installedTools.pmd) {
+			promises.push(runPmd(context));
+		}
+
+		if (
+			languages.includes("java") &&
+			installedTools.checkstyle &&
+			findProjectCheckstyleConfig(context.rootDirectory) !== null
+		) {
+			promises.push(runCheckstyle(context));
 		}
 
 		const cpp = resolveCppLintConfig(context);
@@ -135,28 +191,39 @@ export const lintEngine: Engine = {
 		// No linter matched the detected languages/installed tools. Report this as
 		// skipped (mirroring `doctor`) rather than returning an empty result, which the
 		// scan summary would otherwise launder into a misleading "done (0 issues)".
+		const missingTools = findMissingTools(context, LINT_TOOL_REQUIREMENTS);
 		if (promises.length === 0) {
-			return {
-				engine: "lint",
-				diagnostics,
-				elapsed: 0,
-				skipped: true,
-				skipReason: "no linter for the detected languages",
-			};
+			return withMissingTools(
+				{
+					engine: "lint",
+					diagnostics,
+					elapsed: 0,
+					skipped: true,
+					skipReason: "no linter for the detected languages",
+				},
+				missingTools,
+			);
 		}
 
 		const results = await Promise.allSettled(promises);
+		const failures: string[] = [];
 		for (const result of results) {
 			if (result.status === "fulfilled") {
 				diagnostics.push(...result.value);
+			} else {
+				failures.push(result.reason instanceof Error ? result.reason.message : "linter failed");
 			}
 		}
 
-		return {
-			engine: "lint",
-			diagnostics,
-			elapsed: 0,
-			skipped: false,
-		};
+		return withMissingTools(
+			{
+				engine: "lint",
+				diagnostics,
+				elapsed: 0,
+				skipped: results.every((result) => result.status === "rejected"),
+				...(failures.length ? { failed: true, skipReason: failures.join(", ") } : {}),
+			},
+			missingTools,
+		);
 	},
 };

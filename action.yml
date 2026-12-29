@@ -18,24 +18,30 @@ inputs:
     description: Output format — "json" (default, CI-friendly) or "human".
     required: false
     default: "json"
-  version:
-    description: npm aislop CLI version to run (e.g. "0.10.1"). Defaults to the latest published release. This is separate from the GitHub Action ref in uses:.
+  strict-coverage:
+    description: Fail on gaps in Git source coverage (requires aislop 0.25.0 or newer).
     required: false
-    default: "latest"
+    default: "false"
+  version:
+    description: npm aislop CLI version to run, for example "0.18.0" or "latest". When empty, a release tag ref such as @v0.18.1, or a commit SHA ref, runs the matching CLI version, and any other ref such as @v1 runs the latest release.
+    required: false
+    default: ""
 
 runs:
   using: composite
   steps:
     - name: Setup Node.js
-      uses: actions/setup-node@v7
+      uses: actions/setup-node@v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
 
     - name: Run aislop ci
       shell: bash
       env:
+        AISLOP_STRICT_COVERAGE: ${{ inputs.strict-coverage }}
         AISLOP_FORMAT: ${{ inputs.format }}
-        AISLOP_VERSION: ${{ inputs.version }}
+        AISLOP_VERSION_INPUT: ${{ inputs.version }}
+        AISLOP_ACTION_REF: ${{ github.action_ref }}
         AISLOP_DIR: ${{ inputs.directory }}
       run: |
         scan_dir="$AISLOP_DIR"
@@ -44,11 +50,17 @@ runs:
         fi
 
         args=("ci" "$scan_dir")
+        if [ "$AISLOP_STRICT_COVERAGE" = "true" ]; then
+          args+=("--strict-coverage")
+        fi
         if [ "$AISLOP_FORMAT" = "human" ]; then
           args+=("--human")
         fi
 
+        aislop_version="$(bash "$GITHUB_ACTION_PATH/action/resolve-version.sh" "$AISLOP_VERSION_INPUT" "$GITHUB_ACTION_PATH" "$AISLOP_ACTION_REF")"
+        echo "Running aislop@${aislop_version}"
+
         npm_exec_dir="$(mktemp -d)"
         trap 'rm -rf "$npm_exec_dir"' EXIT
         cd "$npm_exec_dir"
-        npm exec --yes --package "aislop@${AISLOP_VERSION}" -- aislop "${args[@]}"
+        npm exec --yes --package "aislop@${aislop_version}" -- aislop "${args[@]}"

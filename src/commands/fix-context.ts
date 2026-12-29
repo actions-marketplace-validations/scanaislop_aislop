@@ -20,11 +20,19 @@ export const createEngineContext = (
 	frameworks: projectInfo.frameworks,
 	// Fixers rewrite files, so the exclude list has to reach them: without it a
 	// whole-project tool such as dotnet format would reformat excluded code.
+	includePatterns: config.include,
 	excludePatterns: [...config.exclude, ...readAislopIgnorePatterns(rootDirectory)],
 	installedTools: options.safe
 		? { ...projectInfo.installedTools, rubocop: false, "php-cs-fixer": false }
 		: projectInfo.installedTools,
-	config: { quality: config.quality, security: config.security, lint: config.lint },
+	config: {
+		quality: config.quality,
+		security: config.security,
+		lint: config.lint,
+		overrides: config.overrides,
+		rules: config.rules,
+		imports: config.imports,
+	},
 	...(options.scope
 		? {
 				// Kept apart the way scan does it: merging them made scoped fixers rewrite test
@@ -32,6 +40,8 @@ export const createEngineContext = (
 				files: options.scope.files,
 				testFiles: options.scope.testFiles,
 				projectFiles: options.scope.projectFiles,
+				candidateFiles: options.scope.candidateFiles,
+				projectCandidateFiles: options.scope.projectCandidateFiles,
 				dependencyAuditFiles: options.scope.dependencyAuditFiles,
 				dependencyAuditScope: options.scope.dependencyAuditScope,
 				// Scoped languages come from the selected files, so a manifest-only scope has

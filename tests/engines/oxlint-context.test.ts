@@ -49,6 +49,64 @@ describe("runOxlint project context", () => {
 		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
+	it("keeps typos, wrong-host names and unrelated files visible", async () => {
+		const admin = "src/Resources/app/administration/src/main.ts";
+		const shop = "src/Resources/app/storefront/src/main.js";
+		const bundle = "src/Resources/public/administration/assets/bundle.js";
+		writeFile(
+			admin,
+			"Shopware.Component.register(); Shopwar.Component.register(); PluginManager.register();",
+		);
+		writeFile(
+			shop,
+			"PluginManager.register(); class Cart extends PluginBaseClass {} Shopware.foo();",
+		);
+		writeFile(bundle, "Shopware.boot(); missingGlobal();");
+		writeFile("ordinary.js", "Shopware.boot(); PluginManager.register();");
+		const diagnostics = await runOxlint(context({ languages: ["typescript", "javascript"] }));
+		const names = (file: string) =>
+			diagnostics
+				.filter(
+					(d) => d.rule === "eslint/no-undef" && d.filePath.replaceAll("\\", "/").endsWith(file),
+				)
+				.map((d) => d.message.split("'")[1])
+				.sort();
+		expect(names(admin)).toEqual(["PluginManager", "Shopwar"]);
+		expect(names(shop)).toEqual(["Shopware"]);
+		expect(names(bundle)).toEqual(["missingGlobal"]);
+		expect(names("ordinary.js")).toEqual(["PluginManager", "Shopware"]);
+	});
+
+	it("honours global directive comments", async () => {
+		const file = writeFile(
+			"src/page.js",
+			"/* global APP, OTHER: readonly, OFF:off */\nAPP.run();\nOTHER.go();\nOFF();\nMISSING.x();\n",
+		);
+		const diagnostics = await runOxlint(context({ languages: ["javascript"], files: [file] }));
+		const undef = diagnostics.filter((d) => d.rule === "eslint/no-undef").map((d) => d.message);
+		expect(undef.some((m) => m.includes("APP"))).toBe(false);
+		expect(undef.some((m) => m.includes("OTHER"))).toBe(false);
+		expect(undef.some((m) => m.includes("OFF"))).toBe(true);
+		expect(undef.some((m) => m.includes("MISSING"))).toBe(true);
+	});
+
+	it("ignores global directive text inside string and template literals", async () => {
+		const file = writeFile(
+			"src/docs.js",
+			[
+				'const single = "/* global SDK */";',
+				"const tpl = `/* globals TPL */`;",
+				"SDK.init(single);",
+				"TPL.init(tpl);",
+				"",
+			].join("\n"),
+		);
+		const diagnostics = await runOxlint(context({ languages: ["javascript"], files: [file] }));
+		const undef = diagnostics.filter((d) => d.rule === "eslint/no-undef").map((d) => d.message);
+		expect(undef.some((m) => m.includes("SDK"))).toBe(true);
+		expect(undef.some((m) => m.includes("TPL"))).toBe(true);
+	});
+
 	it("uses filtered source files and generated ambient globals", async () => {
 		writeFile(
 			"biome.json",
@@ -187,9 +245,9 @@ describe("runOxlint project context", () => {
 		expect(diagnostics.some((d) => d.message.includes("'jQuery' is not defined"))).toBe(false);
 		expect(diagnostics.some((d) => d.message.includes("'$' is not defined"))).toBe(false);
 		expect(diagnostics.some((d) => d.message.includes("'CFG_GLPI' is not defined"))).toBe(false);
-		expect(
-			diagnostics.some((d) => d.message.includes("'serverInjectedName' is not defined")),
-		).toBe(false);
+		expect(diagnostics.some((d) => d.message.includes("'serverInjectedName' is not defined"))).toBe(
+			false,
+		);
 		expect(
 			diagnostics.some((d) => d.message.includes("'missingIgnoredGlobal' is not defined")),
 		).toBe(false);

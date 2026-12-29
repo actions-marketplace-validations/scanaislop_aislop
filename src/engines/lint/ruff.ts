@@ -1,6 +1,11 @@
 import { runSubprocess } from "../../utils/subprocess.js";
-import { resolveToolBinary } from "../../utils/tooling.js";
-import { getPythonTargets, getRuffDiagnosticPath } from "../python-targets.js";
+import { filterConsumedFacadeImports } from "../python-facade.js";
+import {
+	getPythonTargets,
+	getRuffDiagnosticPath,
+	resolveRuffBinary,
+	runRuffFix,
+} from "../python-targets.js";
 import type { Diagnostic, EngineContext } from "../types.js";
 
 interface RuffDiagnostic {
@@ -11,24 +16,47 @@ interface RuffDiagnostic {
 	fix?: { applicability: string };
 }
 
+const engineNotice = (rule: string, message: string): Diagnostic => ({
+	filePath: ".",
+	engine: "lint",
+	rule,
+	severity: rule === "ruff/engine-error" ? "error" : "info",
+	message,
+	help: "",
+	line: 0,
+	column: 0,
+	category: "Python Lint",
+	fixable: false,
+});
+
 export const runRuffLint = async (
 	context: EngineContext,
-	ruffBinary = resolveToolBinary("ruff"),
+	ruffBinary?: string,
 ): Promise<Diagnostic[]> => {
 	const targets = getPythonTargets(context);
 	if (targets.length === 0) return [];
 
 	try {
-		const result = await runSubprocess(ruffBinary, ["check", "--output-format=json", ...targets], {
-			cwd: context.rootDirectory,
-			timeout: 60000,
+		const result = await runSubprocess(
+			ruffBinary ?? resolveRuffBinary(context),
+			["check", "--output-format=json", "--force-exclude", ...targets],
+			{
+				cwd: context.rootDirectory,
+				timeout: 60000,
+			},
+		);
+
+		if (result.exitCode !== 0 && result.exitCode !== 1) {
+			return [engineNotice("ruff/engine-error", result.stderr || "Python lint did not complete.")];
+		}
+		const warnings = result.stderr.split(/\r?\n/).flatMap((line) => {
+			const marker = "Unsupported by the aislop Python engine:";
+			const start = line.indexOf(marker);
+			return start < 0 ? [] : [engineNotice("ruff/unsupported-rules", line.slice(start))];
 		});
 
-		const output = result.stdout;
-		if (!output) return [];
-
-		const diagnostics: RuffDiagnostic[] = JSON.parse(output);
-		return diagnostics.map((d) => ({
+		const diagnostics: RuffDiagnostic[] = JSON.parse(result.stdout);
+		const findings = diagnostics.map((d) => ({
 			filePath: getRuffDiagnosticPath(context.rootDirectory, d.filename),
 			engine: "lint" as const,
 			rule: `ruff/${d.code}`,
@@ -43,43 +71,16 @@ export const runRuffLint = async (
 			category: "Python Lint",
 			fixable: d.fix?.applicability === "safe",
 		}));
-	} catch {
-		return [];
+		return [...warnings, ...filterConsumedFacadeImports(findings, context)];
+	} catch (error) {
+		return [
+			engineNotice("ruff/engine-error", error instanceof Error ? error.message : String(error)),
+		];
 	}
 };
 
-const ruffLintFixArgs = (context: EngineContext, unsafe: boolean): string[] => {
-	const targets = context.files ? getPythonTargets(context) : [context.rootDirectory];
-	const args = ["check", "--fix"];
-	if (unsafe) args.push("--unsafe-fixes");
-	args.push(...targets);
-	return args;
-};
+export const fixRuffLint = (context: EngineContext): Promise<void> =>
+	runRuffFix(context, ["check", "--fix", "--exit-zero"]);
 
-export const fixRuffLint = async (context: EngineContext): Promise<void> => {
-	if (context.files && getPythonTargets(context).length === 0) return;
-	const ruffBinary = resolveToolBinary("ruff");
-	const result = await runSubprocess(ruffBinary, ruffLintFixArgs(context, false), {
-		cwd: context.rootDirectory,
-		timeout: 60000,
-	});
-	if (result.exitCode !== 0) {
-		throw new Error(
-			result.stderr || result.stdout || `ruff check --fix exited with code ${result.exitCode}`,
-		);
-	}
-};
-
-export const fixRuffLintForce = async (context: EngineContext): Promise<void> => {
-	if (context.files && getPythonTargets(context).length === 0) return;
-	const ruffBinary = resolveToolBinary("ruff");
-	const result = await runSubprocess(ruffBinary, ruffLintFixArgs(context, true), {
-		cwd: context.rootDirectory,
-		timeout: 60000,
-	});
-	if (result.exitCode !== 0) {
-		throw new Error(
-			result.stderr || result.stdout || `ruff check --fix exited with code ${result.exitCode}`,
-		);
-	}
-};
+export const fixRuffLintForce = (context: EngineContext): Promise<void> =>
+	runRuffFix(context, ["check", "--fix", "--exit-zero", "--unsafe-fixes"]);

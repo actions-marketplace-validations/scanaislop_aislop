@@ -8,6 +8,8 @@ interface CiOptions {
 	changes?: boolean;
 	staged?: boolean;
 	base?: string;
+	jvmSecurity?: boolean;
+	strictCoverage?: boolean;
 }
 
 export const ciCommand = async (
@@ -20,10 +22,12 @@ export const ciCommand = async (
 			changes: Boolean(options.changes),
 			staged: Boolean(options.staged),
 			base: options.base,
+			jvmSecurity: options.jvmSecurity,
 			verbose: false,
 			json: !options.human && !options.sarif,
 			sarif: options.sarif,
 			command: "ci",
+			strictCoverage: options.strictCoverage,
 		});
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);

@@ -2,10 +2,7 @@ import type { Diagnostic } from "../engines/types.js";
 import { type RuleScoreImpact, scoreImpactForRule } from "../scoring/rule-impact.js";
 
 type FindingKind =
-	| "confirmed-defect"
-	| "conservative-security"
-	| "style-policy"
-	| "ai-slop-indicator";
+	"confirmed-defect" | "conservative-security" | "style-policy" | "ai-slop-indicator";
 
 type FindingConfidence = "high" | "medium" | "low";
 
@@ -65,6 +62,7 @@ const STYLE_POLICY_RULES = new Set([
 	"ai-slop/meta-comment",
 	"ai-slop/console-leftover",
 	"ai-slop/ts-directive",
+	"ai-slop/unknown-directive",
 	"complexity/file-too-large",
 	"complexity/function-too-long",
 	"complexity/deep-nesting",

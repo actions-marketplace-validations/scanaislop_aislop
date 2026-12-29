@@ -29,7 +29,7 @@ export const EXPLANATORY_OPENERS =
 	/^(Matches|Detects|Represents|Holds|Stores|Tracks|Handles|Manages|Controls|Contains|Captures|Encapsulates|Wraps|Describes)\s+[A-Za-z`'"]/;
 
 export const EXPLANATORY_WHY_MARKERS =
-	/\b(?:because|since|otherwise|workaround|caveat|warning|important|assumes?|note:|bug|issue|see\s+(?:issue|above|below)|in\s+prod|in\s+production|breaks?\s+when|fails?\s+when|must\s+run|must\s+be|has\s+to\s+be|hack\s+for|fix\s+for|reason:|to\s+avoid|to\s+ensure|to\s+prevent|in\s+order\s+to|necessary|guarantee[sd]?|prevents?|regardless\s+of|required\s+(?:for|to|by)|for\s+example|e\.g\.|i\.e\.|useful\s+(?:for|when)|intended\s+to|on\s+purpose|by\s+design|ideally|however|although|even\s+though|despite|whereas|unfortunately|trade-?off|first\s+need)\b/i;
+	/\b(?:because|since|otherwise|workaround|caveat|warning|important|assumes?|note:|bug|issue|see\s+(?:issue|above|below)|in\s+prod|in\s+production|breaks?\s+when|fails?\s+when|never\s+(?:bundle|cache|retry|persist)|must\s+run|must\s+be|has\s+to\s+be|hack\s+for|fix\s+for|reason:|to\s+avoid|to\s+ensure|to\s+prevent|in\s+order\s+to|necessary|guarantee[sd]?|prevents?|regardless\s+of|required\s+(?:for|to|by)|for\s+example|e\.g\.|i\.e\.|useful\s+(?:for|when)|intended\s+to|on\s+purpose|by\s+design|ideally|however|although|even\s+though|despite|whereas|unfortunately|trade-?off|first\s+need)\b/i;
 
 export const MEANINGFUL_JSDOC_TAGS = new Set([
 	"deprecated",
@@ -112,6 +112,8 @@ export const SUPPORTED_EXTS = new Set([
 	".rs",
 	".rb",
 	".java",
+	".scala",
+	".sc",
 	".php",
 	".cs",
 ]);
@@ -129,6 +131,8 @@ export const RUBY_DECL_START = /^\s*(class|module|def)\s+/;
 export const JAVA_DECL_START =
 	/^\s*(?:public|private|protected|static|final|abstract|sealed|non-sealed|\s)+(?:class|interface|enum|record|@interface|\w[^(){};=]*\s+\w+\s*\()/;
 export const JAVA_DECL_START_FALLBACK = /^\s*(class|interface|enum|record|@interface)\s+/;
+export const SCALA_DECL_START =
+	/^\s*(?:(?:private|protected|final|sealed|abstract|case|opaque|inline|open|lazy|override|given)\s+)*(?:def|val|var|class|object|trait|enum|type|extension|given)\b/;
 export const CSHARP_DECL_START =
 	/^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|private|protected|internal|static|async|sealed|abstract|virtual|override|partial|readonly|extern|unsafe|file|new)\s+)+(?:class|interface|struct|record|enum|[\w<>[\],.?]+\s+\w+)/;
 export const CSHARP_DECL_START_FALLBACK = /^\s*(class|interface|struct|record|enum|namespace)\s+/;

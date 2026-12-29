@@ -1861,3 +1861,99 @@ describe("detectHallucinatedImports — guards", () => {
 		expect(diagnostics[0].message).toContain("made-up-js");
 	});
 });
+
+it("resolves Shopware host imports only in the correct extension tree", async () => {
+	writePkgJson();
+	const admin = "plugin/src/Resources/app/administration/src/main.ts";
+	const shop = "plugin/src/Resources/app/storefront/src/main.js";
+	writeFile(
+		admin,
+		[
+			"src/core/service",
+			"vue",
+			"vue-router",
+			"vue-i18n",
+			"axios",
+			"axois",
+			"vue/unknown",
+			"srcx/core",
+		]
+			.map((name) => `import "${name}";`)
+			.join("\n"),
+	);
+	writeFile(
+		shop,
+		'import "src/plugin-system/plugin.class";\nimport "axios";\nimport "src/../bad";',
+	);
+	writeFile("src/administration/src/main.js", 'import "src/core";\nimport "vue";');
+	const issues = await detectHallucinatedImports(buildContext());
+	const lines = (file: string) => issues.filter((d) => d.filePath === file).map((d) => d.line);
+	expect(lines(admin)).toEqual([5, 6, 7, 8]);
+	expect(lines(shop)).toEqual([2, 3]);
+	expect(lines("src/administration/src/main.js")).toEqual([1, 2]);
+});
+
+it("limits Shopware virtual modules to recognised administration imports", async () => {
+	writePkgJson();
+	writeFile(
+		"Resources/app/administration/src/service.js",
+		[
+			'import "shopware:utils";',
+			'import "shopware:data";',
+			'import "shopware:utlis";',
+			'import "src//broken";',
+			'import "src/./bad";',
+		].join("\n"),
+	);
+	writeFile("Resources/app/storefront/src/service.js", 'import "shopware:utils";');
+	const issues = await detectHallucinatedImports(buildContext());
+	expect(issues.map((d) => d.line).sort()).toEqual([1, 3, 4, 5]);
+});
+
+it("resolves deep package aliases without treating a fallback search path as every dependency", async () => {
+	writePkgJson();
+	const pkg = "plugins/checkout/src/Resources/app/administration";
+	writeFile(`${pkg}/package.json`, '{"name":"example-admin"}');
+	writeFile(
+		`${pkg}/tsconfig.json`,
+		JSON.stringify({
+			compilerOptions: {
+				paths: { "Example/*": ["./src/*"], "*": ["./node_modules/*", "./local/*"] },
+			},
+		}),
+	);
+	writeFile(`${pkg}/src/types.ts`, "export type T = string;");
+	writeFile(`${pkg}/node_modules/missing-package/index.js`, "export {};");
+	writeFile(`${pkg}/local/helper.ts`, "export const n = 1;");
+	writeFile(
+		`${pkg}/src/main.ts`,
+		'import type { T } from "Example/types";\nimport "helper";\nimport "missing-package";',
+	);
+	writeFile("other/main.ts", 'import "Example/types";');
+	const issues = await detectHallucinatedImports(buildContext());
+	expect(issues.map((d) => d.line).sort()).toEqual([1, 3]);
+	expect(issues.find((d) => d.line === 1)?.filePath).toBe("other/main.ts");
+});
+
+it("resolves wildcard declaration modules but not empty directories", async () => {
+	writePkgJson();
+	writeFile("tsconfig.json", '{"compilerOptions":{"paths":{"*":["./types/*"]}}}');
+	writeFile("types/helper.d.ts", "export type Helper = string;");
+	writeFile("types/tools/index.d.ts", "export type Tool = string;");
+	writeFile("types/other/README.md", "No module here");
+	writeFile(
+		"src/app.ts",
+		'import type { Helper } from "helper";\nimport type { Tool } from "tools";\nimport "other";',
+	);
+	const issues = await detectHallucinatedImports(buildContext());
+	expect(issues.map((issue) => issue.line)).toEqual([3]);
+});
+
+it("requires fixed catch-all declaration targets to exist", async () => {
+	writePkgJson();
+	writeFile("tsconfig.json", '{"compilerOptions":{"paths":{"*":["./types/fallback.d.ts"]}}}');
+	writeFile("src/app.ts", 'import type { Helper } from "custom-helper";');
+	expect(await detectHallucinatedImports(buildContext())).toHaveLength(1);
+	writeFile("types/fallback.d.ts", "export type Helper = string;");
+	expect(await detectHallucinatedImports(buildContext())).toHaveLength(0);
+});

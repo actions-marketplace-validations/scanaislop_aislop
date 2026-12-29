@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import micromatch from "micromatch";
 import { parse as parseYaml } from "yaml";
+import { matchesGlobList } from "../../utils/globs.js";
 import type { JsAuditManifest } from "./audit-js-parser.js";
 
 const RUNTIME_DEPENDENCY_FIELDS = ["dependencies", "optionalDependencies", "peerDependencies"];
@@ -26,6 +26,22 @@ const collectRuntimeNames = (manifest: Record<string, unknown>, into: Set<string
 		const section = manifest[field];
 		if (section && typeof section === "object") {
 			for (const name of Object.keys(section)) into.add(name);
+		}
+	}
+};
+
+const collectDeclaredVersions = (
+	manifest: Record<string, unknown>,
+	into: Map<string, string[]>,
+): void => {
+	for (const field of [...RUNTIME_DEPENDENCY_FIELDS, "devDependencies"]) {
+		const section = manifest[field];
+		if (!section || typeof section !== "object") continue;
+		for (const [name, spec] of Object.entries(section)) {
+			if (typeof spec !== "string") continue;
+			const specs = into.get(name) ?? [];
+			if (!specs.includes(spec)) specs.push(spec);
+			into.set(name, specs);
 		}
 	}
 };
@@ -89,15 +105,21 @@ export const readRuntimeDependencies = (rootDir: string): JsAuditManifest | unde
 	if (!rootManifest) return undefined;
 
 	const names = new Set<string>();
+	const declaredVersions = new Map<string, string[]>();
 	collectRuntimeNames(rootManifest, names);
+	collectDeclaredVersions(rootManifest, declaredVersions);
 
 	const globs = [...npmWorkspaceGlobs(rootManifest), ...pnpmWorkspaceGlobs(rootDir)];
-	if (globs.length === 0) return { runtimeDependencies: names };
+	if (globs.length === 0) return { runtimeDependencies: names, declaredVersions };
 
-	for (const relativeDir of micromatch(listPackageDirectories(rootDir), globs)) {
+	for (const relativeDir of listPackageDirectories(rootDir).filter((dir) =>
+		matchesGlobList(dir, globs),
+	)) {
 		const memberManifest = readJsonFile(path.join(rootDir, relativeDir, "package.json"));
-		if (memberManifest) collectRuntimeNames(memberManifest, names);
+		if (!memberManifest) continue;
+		collectRuntimeNames(memberManifest, names);
+		collectDeclaredVersions(memberManifest, declaredVersions);
 	}
 
-	return { runtimeDependencies: names };
+	return { runtimeDependencies: names, declaredVersions };
 };

@@ -14,7 +14,7 @@ npx aislop@latest scan
 |---|---|
 | `aislop [directory]` | Interactive TTY menu, or scan current directory in non-TTY shells |
 | `aislop scan [directory]` | Score code quality and show findings |
-| `aislop agent [directory]` | Run a local worktree repair session with Codex, Claude Code, or OpenCode |
+| `aislop agent [directory]` | Run a local worktree repair session with Codex, Claude Code, OpenCode, or Pi |
 | `aislop fix [directory]` | Apply deterministic auto-fixes, or hand remaining findings to an agent |
 | `aislop agent plan [directory]` | Preview provider, worktree, findings, and publish actions |
 | `aislop agent providers` | Show installed local provider status and setup hints |
@@ -69,6 +69,7 @@ npx aislop@latest scan
 | `--format <format>` | Output format: `json` or `sarif` |
 | `--include <patterns>` | Only scan matching comma-separated or repeated paths |
 | `--exclude <patterns>` | Exclude comma-separated or repeated paths |
+| `--share` | Print the public report link (`https://scanaislop.com/<owner>/<repo>`) and README badge for a GitHub `origin` remote (public repos only). No upload or network call |
 
 ### ci
 
@@ -95,6 +96,9 @@ Use `--changes --base origin/<target>` to gate a pull request on only the files 
 | `--base <ref>` | Diff base for `--changes`, e.g. `origin/main` (default `HEAD`) |
 | `--staged` | Only fix staged files |
 | `-p, --prompt` | Print an agent-ready prompt for remaining issues |
+| `--run-checks` | Explicitly enable configured `fix.checks` commands for this invocation |
+| `--check <command>` | Opt-in shell command run after fixes. Repeat for more commands. Enabled config `fix.checks` run first, then these flags in the order given. A failure or timeout rolls back only files this fix changed and exits non-zero. |
+| `--check-timeout <ms>` | Per-command timeout for project checks, in milliseconds (default 120000) |
 
 Agent handoff flags: `--claude`, `--codex`, `--cursor`, `--windsurf`, `--vscode`, `--amp`, `--antigravity`, `--deep-agents`, `--gemini`, `--kimi`, `--opencode`, `--warp`, `--aider`, `--goose`, `--pi`, `--crush`.
 
@@ -315,3 +319,7 @@ fix --claude  Hand off remaining issues to a coding agent
   |
 scan          Verify everything is resolved
 ```
+
+### JVM security consent
+
+`aislop scan --jvm-security` and `aislop ci --jvm-security` explicitly run the tools enabled in `security.jvm`. Configuration alone cannot authorize execution. Build trusted Java or Scala projects first, or import existing SpotBugs SARIF and Dependency-Check JSON reports without running tools. See [JVM analysis](jvm-analysis.md).

@@ -21,19 +21,27 @@ interface ScanFileScopeRequest {
 }
 
 export interface ScanFileScope {
+	readonly candidateFiles: string[];
 	readonly dependencyAuditFiles: string[];
 	readonly dependencyAuditScope: "files" | "full";
 	readonly files: string[];
+	readonly projectCandidateFiles: string[];
 	readonly projectFiles: string[];
 	readonly scoreFileCount: number;
 	readonly scopeLabel: string;
 	readonly testFiles: string[];
 }
 
-export const deriveScanCoverage = (coverage: Coverage, fileCount: number): Coverage => ({
+export const deriveScanCoverage = (
+	coverage: Coverage,
+	fileCount: number,
+	failedEngines: string[] = [],
+): Coverage => ({
 	...coverage,
 	supportedFiles: fileCount,
+	...(failedEngines.length ? { failedEngines } : {}),
 	scoreable: !(
+		failedEngines.length > 0 ||
 		fileCount === 0 ||
 		(coverage.unsupportedFiles >= 10 && coverage.unsupportedFiles > fileCount * 3)
 	),
@@ -95,6 +103,7 @@ export const collectScanFileScope = (request: ScanFileScopeRequest): ScanFileSco
 		request.includePatterns,
 	);
 	return {
+		candidateFiles: candidates.files,
 		dependencyAuditFiles: filterDependencyAuditFiles(
 			request.rootDirectory,
 			candidates.files,
@@ -103,6 +112,7 @@ export const collectScanFileScope = (request: ScanFileScopeRequest): ScanFileSco
 		),
 		dependencyAuditScope: request.mode.kind === "full" ? "full" : "files",
 		files,
+		projectCandidateFiles: projectCandidates,
 		projectFiles: [...new Set([...projectSourceFiles, ...declarations])],
 		scoreFileCount: projectSourceFiles.length + projectTestFiles.length,
 		scopeLabel: candidates.label,

@@ -4,7 +4,276 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.25.1 (2026-12-19)
+
+- Skip Rust linting when Clippy is missing and report the missing tool without starting Cargo.
+- Retry rate-limited Maven Central downloads through a mirror while enforcing the pinned SHA-256 checksum.
+- Update Biome to 2.6.11 and oxlint to 1.98.0.
+
+## 0.25.0 (2026-12-18)
+
+- Add `aislop ci --strict-coverage` to fail on unsupported, excluded or generated source in the selected Git scope. Existing CI defaults are unchanged.
+- Keep automatic hooks from scanning the home directory, its ancestors or a filesystem root, including through symlinks.
+- Report Go lint paths relative to the scanned project when scanning from another directory.
+- Preserve synchronous catch blocks that convert thrown errors into rejected promises.
+- Measure JSX callbacks accurately without hiding real long functions or breaking regular expressions after comparisons.
+- Resolve package aliases and Twig class references more accurately and recognise hashed administration bundles.
+
+## 0.24.3 (2026-12-16)
+
+- Reduce false positives for framework-provided globals and imports while keeping checks for misspelled names and undeclared packages.
+- Pin Biome to 2.6.10 so fresh installs use the same formatter as the development lockfile.
+
+## 0.24.2 (2026-12-14)
+
+- Fix Claude Code startup in streaming mode and show clearer Git and provider setup guidance.
+- Reuse completed scans when selecting agent findings and report which stage failed without sending error text.
+- Show `aislop fix --dry-run` before `aislop fix` when a scan finds automatic fixes.
+- Keep Python lint and formatting fixes within the files selected for scanning, including projects with an `.aislopignore` file.
+- Pin Knip to 6.55.0 so fresh npm installs with strict engine checks work on Node 20.
+- Retry temporary tool download failures with exponential backoff. The installer honours `Retry-After` and stops if the requested wait exceeds one minute.
+- Update Biome to 2.6.10 and oxlint to 1.97.0.
+
+## 0.24.1 (2026-12-09)
+
+- Restore strict npm installation on Node 20. The agent UI and Expo diagnostics use compatible dependencies, and packaging CI exercises a clean Node 20 install, scan, fix, and rescan.
+- The Go tool installer uses the system tar executable on macOS and Linux to unpack checksum-verified archives. This removes the npm tar dependency. Updated the transitive cross-spawn dependency.
+
+## 0.24.0 (2026-11-30)
+
+- Set `lint.ruff: project` in the aislop configuration to use your installed Ruff for Python linting and formatting. Use `--ruff project` or `--ruff packaged` for a single scan, CI run, or fix.
+- Unsupported rules in the packaged Python engine remain visible as informational notices with zero score impact. Findings from supported rules continue to affect the CI gate.
+
+## 0.23.1 (2026-11-29)
+
+- GitHub Actions workflow and action files can reference secrets and variables without triggering a hardcoded-password error. Literal credentials and literal fallbacks still produce findings.
+- Updates the bundled lint and dependency analysis tools and stabilizes the Windows subprocess regression test.
+
+## 0.23.0 (2026-11-24)
+
+- Python scans and fixes use the packaged aislop Python engine on six platforms. Import sorting recognizes Python 3.15 standard-library modules such as `zoneinfo`. Unsupported project lint rules are reported.
+- Python scans now flag unreachable statements after unconditional exits and repeated entries in requirements files.
+- Reduced duplicate unused-import reports and false positives for TypeScript resource bindings, Python package exports, Ruby-generated markup and documented declarations. CSS findings point to the original selector line.
+- Changed-file scans include staged and untracked sources before the first Git commit. The native unused-import detector avoids redundant file reads and repeated line splitting.
+
+## 0.22.3 (2026-11-22)
+
+- Python traceback checks now recognize logging calls that capture exceptions when a nested helper receives `exc_info=False` or a continued log message mentions that option.
+
+- The README now shows a reproducible VHS recording of a Python scan, four automatic fixes, and a clean rescan.
+- Updated oxlint to 1.94.0, expo-doctor to 1.21.8, and tar to 7.5.23.
+
+## 0.22.2 (2026-11-20)
+
+### Fixed
+
+- Failed Go and JavaScript linter runs are reported in scan JSON and fail the CI gate. Incomplete engine runs withhold the score. Findings from successful sibling linters remain available. Go analysis supports the v2 JSON output flag and the legacy v1 flag.
+
+- Scala catch analysis preserves nested case boundaries, supports balanced multiline guards and wrapped handler bodies, and detects discarded clauses even when sibling clauses recover.
+- Scala triple-quoted strings ending in literal quotes no longer hide executable code that follows on the same line.
+- Scalafmt failures mark formatting incomplete, preventing failed analysis from being recorded or accepted through baselines.
+- Clarified Scala beta coverage and expanded compiler-verified Scala 2/3 and real scalafmt integration fixtures, including scripts and selected-file fixes.
+
+### Changed
+
+- Telemetry events are sent without a person profile, and each install sends at most 200 events per UTC day, so a looping hook or script can no longer flood analytics.
+
+## 0.22.1 (2026-11-14)
+
+Expanded Java and Scala project analysis, with explicit opt-in JVM tools and clearer coverage failures. Scala remains in beta.
+
+Validation: 2,626 unit/regression tests and nine opt-in real-tool checks pass; self-scan scores 100/100.
+
+### Added
+
+- SpotBugs and find-sec-bugs analysis of compiled Java and Scala classes, with portable argument files for large classpaths and paths containing spaces.
+- OWASP Dependency-Check integration for resolved Java and Scala dependencies, including transitive JARs, cached advisory data, and explicit NVD feed updates.
+- Read-only SpotBugs SARIF and Dependency-Check JSON imports, source mapping, deduplication, and incremental scan scope.
+- `aislop-tools --jvm-security` provisions pinned, checksum-verified tools. Live scans require `--jvm-security` as well as project configuration.
+- A caller-managed scalafmt JVM classpath for environments that do not use a native launcher.
+- Real-tool integration coverage for Java 8/17/21 bytecode, Scala 2/3, scalafmt roundtrips, and vulnerable dependency JARs.
+
+### Fixed
+
+- Invalid JVM configuration, missing artifacts, malformed reports, missing classes, and analyzer failures produce explicit errors instead of clean results.
+- JVM findings respect include/exclude source scope, including global CLI scope flags in CI. Incomplete JVM scans cannot be recorded or accepted by baselines.
+- Bundled assets resolve correctly for the scoped GitHub Packages installation.
+- Recognize Homebrew formula and cask download URLs as package metadata while retaining application URL and provider ID checks.
+
+## 0.22.0 (2026-11-14)
+
+Optional Java tool installation and more reliable Java and Scala analysis. Scala remains in beta.
+
+### Added
+
+- **Java tool installation.** `aislop-tools --java` downloads pinned, checksum-verified google-java-format, PMD, and Checkstyle distributions. Requires JDK 21+ and preserves executable system tools.
+- **Scala 3 catch checks.** Indentation-based catch clauses respect dedents and nested match expressions.
+
+### Fixed
+
+- Correctly handle scalafmt formatting results and file URLs, including paths with spaces.
+- Report Java tool and configuration failures clearly instead of returning zero findings.
+- Keep explicitly enabled project shell checks separate from analyzer argument execution.
+
+## 0.21.0 (2026-11-13)
+
+A minor release with per-run rule ignores, scan-scope explanations, opt-in post-fix project checks, and initial Scala support in beta.
+
+### Added
+
+- **Scala language support, beta (#539).** Scala sources and sbt/Mill builds are detected, with opt-in scalafmt, import/exception/console patterns, SQL/process/deserialization checks, and generic file-size and comment checks. Integrates j5ik2o's implementation with follow-up accuracy fixes. Coverage and accuracy are still being refined; Scala 3 indentation-based syntax and real-world scalafmt integration remain ongoing work.
+
+- **CLI rule ignores (#533).** `aislop scan --ignore <rule>` disables repeatable or comma-separated rule IDs for one invocation, including when file overrides enable them.
+
+- **Scope explanation (#319, #481).** `aislop scan --explain-scope` reports effective file selection as text or versioned JSON without running engines. Verbose output adds relative examples; excluded files and skipped directories are counted separately.
+
+- **Post-fix project checks (#322, #480).** Repeatable `--check` commands verify fixes and roll back fixer-owned changes on failure. Configured commands require explicit `--run-checks`; snapshots respect scope and exclusions, and partial restore failures are reported without deleting current files.
+
+### Fixed
+
+- **Rollback coverage and Scala import advice.** Full-project checks also restore fixer changes outside scan include patterns. Duplicate Scala imports are checked within consecutive import groups, and unused-import advice is limited to Java imports because Scala imports can supply implicits without textual references.
+
+- **Timeout rollback ordering.** Timed-out project checks finish terminating their process tree before rollback starts, preventing late writes and Windows working-directory locks.
+
+- **Rust literal masking (#412).** Braces in strings, character literals, raw strings, and nested comments no longer inflate function lengths. Lifetimes and labels remain visible as code.
+
+- **Scala package discovery and interpolation.** JVM package paths under Scala source roots remain in scope, including packages named `example` or `samples`. Executable expressions inside interpolated strings remain visible to import and security checks while literal text stays masked.
+
+### Changed
+
+- **Dependency updates (#515-#519).** Update React to 19.3.1, oxlint to 1.92.0, MCP SDK to 1.32.2, tsdown to 0.23.7, and smol-toml to 1.9.1.
+
+## 0.20.1 (2026-11-11)
+
+A patch release that fixes Python diagnostic false positives and reduces CPU work when security checks produce many findings.
+
+### Fixed
+
+- **Python string boundaries.** Triple-quoted examples, escaped quotes and comments no longer hide real print statements or trigger bare-handler and swallowed-exception findings inside strings. Real statements remain reported.
+- **Security diagnostic line lookup.** Secret and risky-code checks advance a newline cursor per pattern instead of repeatedly splitting source prefixes for each finding. Finding contents and line positions remain unchanged, with linear newline-counting work on large inputs.
+
+## 0.20.0 (2026-11-01)
+
+A minor release. `aislop scan --share` prints a public report link and README badge for GitHub repos, and the scan summary points to it instead of the team invitation.
+
+### Added
+
+- **`aislop scan --share`.** For a project with a GitHub `origin` remote, prints the public report link `https://scanaislop.com/<owner>/<repo>` and the README badge markdown. The report works for public repos only. The link is built from the local remote: nothing is uploaded and no network call is made. `ssh://git@github.com/...` remotes are now recognised as well.
+
+### Changed
+
+- **Scan summary hint.** Interactive scans end with `Share this report: aislop scan --share`. The hint is left out of JSON and SARIF output, piped output, CI runs, `aislop ci`, and runs that already pass `--share`.
+
+### Removed
+
+- **Team invitation after the third scan.** The "Using aislop with a team?" line and the local counter behind it are gone. Existing counter files are ignored.
+
+## 0.19.1 (2026-10-28)
+
+A patch release. Info notices such as `knip/skipped` no longer fail a baselined `aislop ci` run, and the README no longer lists Java as unsupported.
+
+### Fixed
+
+- **Info notices no longer fail a baselined `ci` run.** With a CI baseline, any finding not in the baseline failed the gate, including info notices. 0.19.0 added `knip/skipped`, so projects with a baseline and no Knip setup started failing `aislop ci` after upgrading. Info notices are still reported but no longer count as new findings.
+- **README lists Java as supported.** The unsupported-languages paragraph still said 10 language targets and named Java.
+
+## 0.19.0 (2026-10-28)
+
+A minor release. Java projects now get real engine coverage, Knip can be set to run always or never, and a round of false positives and missed findings is fixed across `hardcoded-url`, `unsafe-type-assertion`, `no-undef`, `unused-css`, secret detection and dependency advice.
+
+### Added
+
+- **`quality.knip` setting.** `auto` (the default) runs Knip for projects that declare or configure it. `always` runs aislop's bundled Knip on every JavaScript or TypeScript project, and `off` never runs it and reports no `knip/skipped`. Knip loads the project's config files, so `always` runs code from the scanned repository ([#474](https://github.com/scanaislop/aislop/issues/474)).
+- **Java support.** Java projects get real engine coverage instead of detection only:
+  - Strings, text blocks, chars, and comments are masked, so braces inside them no longer distort function lengths.
+  - Package directories under `src/<set>/java/` (and `kotlin/`) are no longer read as excluded or non-production folders, so `com/example/demo` or `org/springframework/samples` code is scanned and gets the full ai-slop checks.
+  - Formatting runs google-java-format, including the AOSP style, when the build configures it (Spotless `googleJavaFormat` or `fmt-maven-plugin`).
+  - Linting runs PMD with a focused set of bug-finding rules, or the project's own PMD ruleset, plus Checkstyle when the project has a `checkstyle.xml`.
+  - Security flags SQL and process commands built by string concatenation or `String.format`, and `ObjectInputStream` / `XMLDecoder` deserialization.
+  - AI-slop rules cover unused and duplicate imports, `System.out` leftovers, catch blocks that only print, and the new `ai-slop/java-broad-throws`.
+  - `aislop doctor` shows the Java tools and how to install them.
+- **`knip/skipped` notice.** When Knip is not set up, times out or fails, an info finding says so (advisory, like `security/dependency-audit-skipped`) instead of the check disappearing while the scan still scores 100 ([#474](https://github.com/scanaislop/aislop/issues/474)).
+
+### Changed
+
+- **Knip runs when a project declares or configures it.** A knip config file or a `"knip"` key in `package.json` now counts, so `npx knip` users are covered. aislop always runs its own bundled Knip, never a copy from the scanned project ([#474](https://github.com/scanaislop/aislop/issues/474)).
+- **Links to scanaislop.com carry utm parameters.** The visible link text is unchanged.
+
+### Fixed
+
+- **`ai-slop/hardcoded-url` false positives.** A URL's own host no longer counts as config context and the TLD is never an environment signal, so vendor `api.` hosts and `.dev`/`.app` domains stay quiet. Social profiles, app store listings and legal pages (`/privacy`, `/terms`) are treated as public content links. Config-like names (`API_ENDPOINT`, `apiBase`) and internal hosts (`orders-internal`, `myapp-staging`) are still flagged ([#479](https://github.com/scanaislop/aislop/issues/479), [#482](https://github.com/scanaislop/aislop/issues/482), [#493](https://github.com/scanaislop/aislop/issues/493)).
+- **`ai-slop/unsafe-type-assertion` ignores comments.** Comments are masked before matching, so a cast written inside a comment is no longer reported ([#475](https://github.com/scanaislop/aislop/issues/475)).
+- **`eslint/no-undef` respects `/* global */` directives**, matching ESLint ([#478](https://github.com/scanaislop/aislop/issues/478)).
+- **Knip unused files are reported again.** Knip 6 moved them under `issues[].files`, so `knip/files` was never reported ([#474](https://github.com/scanaislop/aislop/issues/474)).
+- **Agent hooks write state at the project root.** Lock, baseline and session files resolve to the project root instead of the agent's working directory, so stray nested `.aislop/` folders are no longer created and the home directory's `.aislop` is never used ([#472](https://github.com/scanaislop/aislop/issues/472)).
+- **Dependency advice no longer suggests downgrades as upgrades.** When `npm audit` only offers a semver-major fix below the declared version, `security/vulnerable-dependency` says no safe direct fix exists and, when the advisory has an upper bound, suggests an override to the first patched version ([#485](https://github.com/scanaislop/aislop/issues/485)).
+- **`complexity/too-many-params` counts a destructured parameter once.** Regression test for a report against 0.12.0; the fix shipped in 0.14.1 ([#476](https://github.com/scanaislop/aislop/issues/476)).
+- **`ai-slop/unused-css` runs on real scans.** `scan`, `ci`, `fix` and agent hooks passed engines a file list already narrowed to source extensions, so stylesheets never reached the rule and it could not report anything outside direct API calls. Stylesheets in the scan's scope are now checked, and class references are read from the whole project, so a stylesheet changed on its own is not compared against only the other changed files. Classes a build step adds to generated markup (`astro-code`, Astro's `astro-<hash>` scoped classes, Shiki's `shiki`) are not reported. Upgrading can surface dead CSS that was always there.
+- **Secret detection reads config files on real scans.** The same narrowing kept `.yaml`, `.yml`, `.json` and `.toml` files out of `security/hardcoded-secret`. They are scanned again, with the scan's include and exclude settings.
+- **`.aislop/config.yaml` and `rules.yaml` are read.** aislop only looked for the `.yml` spelling, so a `config.yaml` was ignored without a warning and the scan used the defaults. Both spellings now load, and `.yml` wins when both exist. Agent hooks find the project root from either spelling, the Claude Code `FileChanged` hook watches both (run `aislop hook install` again to pick it up), and `aislop init` updates an existing `.yaml` file instead of writing a `.yml` beside it ([#471](https://github.com/scanaislop/aislop/issues/471)).
+- **No crash when the output reader closes early.** Piping into `head`, a `jq` that exits, or an agent hook that stops reading made the next write fail with `EPIPE`, which aislop printed as an uncaught exception and exited 1. aislop now drops the remaining output and exits with the command's own result.
+- **Dependency advisories.** `vite`, `zod`, `vitest`, `body-parser`, `fast-uri`, `ip-address` and `qs` are raised to patched releases, and `ink` moves to 8.
+
+## 0.18.1 (2026-10-06)
+
+A patch release. Pinning the GitHub Action to a release tag now pins the CLI it runs, `aislop agent` shows the provider's own error when it fails, and dependency advisories are patched.
+
+### Changed
+
+- **The GitHub Action runs the CLI version that matches its ref.** From this release, with no `version` input, a release tag ref such as `uses: scanaislop/aislop@v0.18.1` runs `aislop@0.18.1`, a commit SHA ref runs the version in that commit's `package.json`, and `@v1` or a branch still runs the latest release. Pinning the Action now pins the CLI, and Dependabot's `github-actions` updates bump both. An explicit `version` input still wins.
+
+### Fixed
+
+- **Dependency advisories.** `proxy-addr` (critical, through `@modelcontextprotocol/sdk` and `express`), `source-map-js`, and `smol-toml` are raised to patched releases.
+- **`aislop agent` shows why the provider failed.** When the provider exits with an error, the message now includes its last stderr lines instead of only the exit code ([#228](https://github.com/scanaislop/aislop/issues/228)).
+
+## 0.18.0 (2026-10-03)
+
+Baseline mode, plus fixes for false positives reported by users. `aislop baseline write` lets an existing codebase gate CI on new findings only. Python import checks read every requirements file, PEP 723 metadata, and a new `imports.provided` list. Biome and ruff follow the project's own config and version. Missing tools are reported instead of silently skipped.
+
+### Added
+
+- **Baseline mode.** `aislop baseline write` records the current findings in `.aislop/ci-baseline.json`, and with `ci.baseline` set, `scan` and `ci` fail only on findings that are not in it. Findings match on rule, file, and the text of the reported line rather than the line number, so unrelated edits do not re-raise them. Stale entries are reported and `aislop baseline prune` removes them, only when the fix can be confirmed, so a tool that fails quietly cannot shrink the baseline. The score still counts every finding. Thanks to @tykeal ([#405](https://github.com/scanaislop/aislop/issues/405)).
+- **`imports.provided` config.** Modules that the runtime provides instead of a manifest (Home Assistant's `homeassistant`, Sage's `fpylll`, `vscode` in a VS Code extension) can be listed under `imports.provided` in `.aislop/config.yml` so `ai-slop/hallucinated-import` does not report them. Each entry covers its submodules.
+- **`ci.failOnMissingTools`.** Opt-in setting that makes `scan` and `ci` exit 1 when a format or lint tool needed for a detected language is not installed, instead of passing on a partial scan. Off by default.
+- **`ai-slop/unknown-directive`.** An `aislop-ignore-*` comment with a scope aislop does not recognise (for example `aislop-ignore-nextline`) used to be silently ignored. It is now reported as a warning, with the closest valid directive suggested, in JS/TS, Python, Go, C#, and C/C++ files.
+
+### Fixed
+
+- **The pre-commit hook runs only at the commit stage.** `.pre-commit-hooks.yaml` now sets `stages: [pre-commit]`. Projects that also install `pre-push` hooks ran `aislop scan --staged` on push, which checks the index rather than the pushed commits. Requires pre-commit 3.2.0 or later.
+- **`braces` advisory (GHSA-vfj7-8cjw-p6xm).** `micromatch`, which pulled in `braces`, is replaced with `picomatch`, which has no dependencies. No patched `braces` release exists yet. Glob matching behaves the same.
+- **Python import checks read more dependency sources.** `ai-slop/hallucinated-import` now reads every `requirements*.txt` variant (`requirements_dev.txt`, `requirements-test.txt`, `dev-requirements.txt`, ...), files in a `requirements/` directory, `-r` includes, and PEP 723 inline script metadata. Projects that kept dependencies outside `requirements.txt` and `pyproject.toml` got an error for every third-party import.
+- **Ruff respects the project's `exclude` settings.** aislop passes each Python file to ruff by name, and ruff ignores `exclude`/`extend-exclude` for explicitly named files unless told otherwise. Files a project excludes from ruff (vendored or legacy code) were reported by `python-formatting` and the ruff lint rules, and `aislop fix` could reformat them. Scan and fix now pass `--force-exclude`, so aislop checks the same files the project's own `ruff format` and `ruff check` do.
+- **Biome formatting respects the project's Biome config.** When a project has `biome.json` or `biome.jsonc`, `scan` and `fix` now use its settings instead of forcing a 120-column line width. Before, a project that relied on Biome's default width of 80 got formatting findings that its own Biome rejected, and `aislop fix` rewrote files so the project's `biome format` failed. `biome.jsonc` is now detected too.
+- **Missing format and lint tools are reported.** When a detected language's tool is not installed (for example `ruff` for Python), the scan output now says so with an `aislop doctor` hint, even on a clean run, and `--json` lists it in the engine's `missingTools`. Skipped engines also carry a `skipReason`, so a skip because of a missing tool can be told apart from one with nothing to scan. Before, the checks silently did not run and the score looked clean ([lfreleng-actions/aislop-scan-action#40](https://github.com/lfreleng-actions/aislop-scan-action/issues/40)).
+- **`security/hardcoded-secret` skips UI copy under password-like keys.** Human-readable text is no longer reported when the key names a UI element (`awaiting_password`, `password_hint`, `secret_label`, ...), the file is a locale or i18n file, or the text is a prompt about the credential ("Enter your password"). Placeholders like `<password>` or `your-password-here` are skipped too. A sentence-like value under a plain `password` key, such as a passphrase, is still flagged.
+- **Go `v, _ := f()` is only reported when the dropped value can be an error.** `ai-slop/swallowed-exception` now looks up `f` in the caller's package and skips the finding when every declaration's last result is a basic type such as `string`, `int` or `bool`, or a slice, array, map, channel or function type. Named types, aliases, pointers, interfaces, and calls it cannot resolve or that are shadowed locally are still reported. `//nolint`, `//nolint:errcheck`, and `//nolint:all` comments on the line are honored.
+- **A bare `aislop-ignore` comment suppresses its own line.** `# aislop-ignore` and `// aislop-ignore rule-id` now work like `aislop-ignore-line`. Before, they suppressed nothing.
+- **Size findings state their real trigger.** `complexity/file-too-large` and `complexity/function-too-long` allow 10% over the limit before reporting, but the message only showed the limit. The message now shows both, for example `File too large (limit: 400, flagged above 440 lines)`, and the docs describe how lines are counted. When findings fire is unchanged.
+- **ruff from the project's virtualenv is preferred.** When `.venv` or `venv` in the scan root holds a ruff executable, `scan` and `fix` use it before ruff on `PATH` or the bundled copy, so `python-formatting` and ruff lint findings come from the version the project pins. The venv ruff is only used inside a git work tree where the virtualenv is untracked, not a submodule or nested repository, and not reached through a symlink, so a pull request or archive cannot supply its own binary. Agent hooks, which never run project-local tools, keep using `PATH` or the bundled ruff.
+
+### Changed
+
+- `@modelcontextprotocol/sdk`, used by `aislop-mcp`, moves from 1.30 to 1.32.
+
+## 0.17.0 (2026-10-02)
+
+Per-file overrides, a fourth agent provider, and clearer failure reporting. `overrides` in `.aislop/config.yml` give different paths their own quality limits and rule severities in one scan, `aislop agent` can run on pi, and a scan with no hook installed suggests one.
+
+### Added
+
+- **Command failure telemetry (PII-free).** A new `cli_command_failed` event records crashes that escape the command lifecycle (top-level uncaught exceptions and unhandled rejections), so hard failures are no longer silent. Failed commands now also report the error class (`error_name`) and machine code (`error_code`) rather than only a heuristic `error_kind`, and scans report which engines crashed (`engines_failed`). All fields are allowlisted (never the error message, stack, or file paths), and capture honors the existing opt-out (`AISLOP_NO_TELEMETRY`, `DO_NOT_TRACK`, CI, config).
+- **Per-file overrides.** Ordered `overrides` in `.aislop/config.yml` apply project-relative glob patterns to partial quality limits and per-rule `error`, `warning`, or `off` severities. Later matching entries win, so controllers, services, and legacy files can share one scan with different policies. Existing scoring calibration and projects without overrides retain their behavior.
+- **`pi` provider for `aislop agent`.** Repair sessions can run on [pi](https://github.com/earendil-works/pi-coding-agent) alongside Codex, Claude, and OpenCode, with tool-call tracking, token usage, and changed-file detection. Thanks to @gtheys.
+- **Hook install suggestion after a scan.** An interactive `aislop scan` with no aislop hook installed now suggests installing one. It stays silent in CI, for non-TTY or `--json`/`--sarif` output, and once a hook exists.
+- **`--json` marks crashed engines.** An engine that crashes during a scan now has `"failed": true` in the `engines` map, so it can be told apart from an engine that was skipped on purpose.
+
+### Fixed
+
+- **Suggested commands work for `npx` users.** Next-step hints from `scan`, `doctor`, and `init` used to say `aislop ...`, which fails without a global install. When run through `npx`, they now say `npx aislop@latest ...`.
+- **`aislop badge` detects repositories with dots in their names.** Remotes such as `vercel/next.js` failed with "Could not detect a GitHub remote".
+- **Dependency advisories.** `adm-zip`, `fast-uri`, `hono`, and `ip-address` are raised to patched releases.
+- **`aislop fix` no longer deletes exports that are still used in their own file.** An export that no other file imports was removed along with its declaration, which broke any code in the same file that still called it. The fix now drops only the `export` keyword in that case, and skips default exports and overloaded or merged declarations it cannot safely un-export.
 
 ## 0.16.1 (2026-09-09)
 
@@ -632,7 +901,7 @@ A follow-up round after 0.6.0 went live: hook UX gaps surfaced on first contact,
 
 ### Changed
 
-- **`README.md` covers hooks.** New "Install as a native hook" section under Usage with adapter + rules-only installer lists, quality-gate flow, and a link to [`/docs/hooks`](https://scanaislop.com/docs/hooks). Quick-start and "Why aislop" blocks mention hooks. Sample-output version banner bumped to 0.6.1.
+- **`README.md` covers hooks.** New "Install as a native hook" section under Usage with adapter + rules-only installer lists, quality-gate flow, and a link to [`/docs/hooks`](https://scanaislop.com/docs/hooks/). Quick-start and "Why aislop" blocks mention hooks. Sample-output version banner bumped to 0.6.1.
 - **Internal refactors** driven by the new rules:
   - `src/commands/doctor.ts`: extracted `systemToolDecision()` + `firstMatching()` + `FORMAT_SPECS` / `LINT_SPECS` / `AUDIT_SPECS` data tables, replacing six repeated `if (languages.includes(X)) return installedTools[Y] ? {...} : {...}` blocks.
   - `src/utils/source-masker.ts`: extracted `handleQuotesAndComments()` — the string/template/comment state machine was duplicated across the top-level and inside-interpolation branches.

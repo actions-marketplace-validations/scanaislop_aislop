@@ -12,7 +12,7 @@ This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By particip
 
 ### Prerequisites
 
-- **Node.js** >= 20
+- **Node.js** >= 22.18 to build and test (`tsdown` and `vitest` require it). The published CLI still runs on Node >= 20.
 - **pnpm** >= 10
 
 ### Setup
@@ -32,6 +32,8 @@ pnpm test         # Build + run vitest
 pnpm vitest run   # Run tests without rebuilding
 pnpm scan         # Build + run aislop on itself
 ```
+
+The default test run skips two opt-in JVM integration suites. The [JVM integration workflow](.github/workflows/jvm.yml) runs the real Java and Scala toolchain tests on Linux and Windows with JDK 21 and pinned compiler and formatter fixtures. A separate Linux step populates an NVD advisory database and runs both real-JAR dependency audits. The workflow includes the setup commands and environment variables for reproducing either suite locally.
 
 ### Running aislop locally
 

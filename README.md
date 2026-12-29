@@ -6,21 +6,28 @@
 
 The patterns Claude Code, Cursor, Codex, and OpenCode leave behind: narrative comments above self-explanatory code, swallowed exceptions, hidden fallbacks, `as any` casts, hallucinated imports, duplicated helpers, dead code, todo stubs, oversized functions. Tests pass. Lint passes. The code rots anyway.
 
-aislop catches them. 50+ rules across 10 language targets (TypeScript, JavaScript, Expo / React Native, Python, Go, Rust, Ruby, PHP, C#, C/C++). Scores every change 0–100. Sub-second. Deterministic: no LLM in the runtime path, same code in, same score out. MIT-licensed, free CLI.
+aislop catches them. 50+ rules across 12 language targets (TypeScript, JavaScript, Expo / React Native, Python, Go, Rust, Ruby, PHP, Java, Scala (beta), C#, C/C++). Scores every change 0–100. Sub-second. Deterministic: no LLM in the runtime path, same code in, same score out. MIT-licensed, free CLI.
 
 ## Quick start
+
+**1. Scan.** Get your score in seconds. No install needed, works on any project.
 
 ```bash
 npx aislop@latest scan
 ```
 
-No install needed. Works on any project. Get your score in seconds.
+**2. Install the hook** so your coding agent fixes slop before it lands, on every edit. The hook calls `aislop` directly, so install the CLI first.
+
+```bash
+npm install -g aislop && aislop hook install
+```
 
 Also available on npm, Yarn, Bun, Homebrew, and PyPI:
 
 ```bash
 npm install -g aislop                # npm
 yarn dlx aislop scan                 # Yarn (no install)
+bunx aislop scan                     # Bun (no install)
 bun add -g aislop                    # Bun
 brew install scanaislop/tap/aislop   # Homebrew
 pipx install aislop                  # Python
@@ -30,7 +37,9 @@ See [Installation](#installation) for every option.
 
 ## Language support
 
-aislop supports TypeScript, JavaScript, Expo / React Native, Python, Go, Rust, Ruby, PHP, C#, and C/C++.
+aislop supports TypeScript, JavaScript, Expo / React Native, Python, Go, Rust, Ruby, PHP, Java, Scala (beta), C#, and C/C++.
+
+**Scala support (beta):** Source checks are lexical, with compiler-verified Scala 2/3 catch fixtures and real scalafmt roundtrip tests. Broader syntax, semantic import analysis, function-level metrics, and real-project coverage remain open. See [Scala coverage and beta readiness](docs/scala-support.md).
 
 Coverage includes formatting, linting, complexity, AI-slop detection, and security checks. Some checks use optional system tools; see [Installation](docs/installation.md) and the [rules reference](docs/rules.md) for details.
 
@@ -52,11 +61,9 @@ Run `npx aislop@latest badge` to auto-generate. Free at [scanaislop.com](https:/
 
 ## See it in action
 
-### Scan
+In a Python shopping cart, `aislop scan` flags an unused `math` import, a duplicate `Counter` import, and an f-string with no placeholders. After `aislop fix` applies four fixes, a second scan reports 100/100 with no issues.
 
-![aislop scan demo](assets/scan.gif)
-
----
+![Terminal showing the Python findings, four automatic fixes, and a clean rescan](assets/scan.gif)
 
 ## Installation
 
@@ -67,6 +74,7 @@ The same CLI is published to npm, Homebrew, and PyPI. Pick whichever fits your s
 ```bash
 # Run without installing
 npx aislop@latest scan
+bunx aislop@latest scan   # Bun
 
 # npm
 npm install --save-dev aislop
@@ -86,7 +94,11 @@ npm install -g aislop
 
 Also available as [`@scanaislop/aislop`](docs/installation.md) on GitHub Packages.
 
-Package installation does not run dependency lifecycle scripts. After installing, run `aislop-tools` once if you want bundled Ruff and golangci-lint coverage; the core scanner works without it.
+Package installation does not run dependency lifecycle scripts. The package includes the aislop Python engine for macOS, Windows, and glibc Linux on x64 and ARM64. It formats Python and checks unused or unsorted imports, undefined names, unused variables, redefinitions, and repeated dictionary keys. To use your project's pinned Ruff for linting and formatting, set [`lint.ruff: project`](docs/configuration.md#use-a-project-installation-of-ruff). Run `aislop-tools` if you also want golangci-lint and the C# analyzers.
+
+For Java, run `aislop-tools --java` to download pinned, checksum-verified google-java-format, PMD, and Checkstyle distributions. Keep JDK 21 or newer on PATH. Existing executable system installations take precedence; the bundled tools run directly through Java without shell wrappers. Java formatting still requires a build-file opt-in, and Checkstyle uses your project's configuration.
+
+For compiled Java and Scala security checks, run `aislop-tools --jvm-security`, configure the built artifacts or existing reports, and explicitly enable live runs with `aislop scan --jvm-security` or `aislop ci --jvm-security`. This adds SpotBugs/find-sec-bugs and OWASP Dependency-Check coverage, including resolved transitive dependencies. See the [JVM analysis guide](docs/jvm-analysis.md).
 
 **Homebrew** (macOS / Linux)
 
@@ -137,7 +149,11 @@ aislop scan --sarif               # SARIF 2.1.0 output (GitHub code scanning)
 aislop scan --format json         # alternate JSON form
 aislop scan --include "src/**"    # only matching paths
 aislop scan --exclude "dist,gen"  # skip extra paths
+aislop scan --ignore ai-slop/python-print-debug # disable one rule for this run
+aislop scan --share               # print a public report link and badge
 ```
+
+**Share**: `--share` reads the `origin` remote and, for a GitHub repo, prints the public report link `https://scanaislop.com/<owner>/<repo>` and the README badge markdown. The report works for public repos only. Anyone with the link can see the score for the default branch. Nothing is uploaded and no network call is made; the page scans the public repo itself.
 
 **Exclude files**: `node_modules`, `.git`, `dist`, `build`, `coverage` excluded by default. Add more in `.aislop/config.yml`:
 
@@ -149,7 +165,22 @@ exclude:
 
 Or via CLI: `aislop scan --exclude "**/*.test.ts,dist"`
 
-**Unsupported languages**: aislop only analyses the 10 language targets above. If a repo is mostly something else (Swift, Kotlin, Java, …), scoring a handful of incidental files would misrepresent it, so aislop **withholds the score** and says so rather than printing a number off code it never read. `--json` returns `score: null`, `scoreable: false`, and a `coverage` breakdown.
+`--ignore` accepts repeated flags or comma-separated rule IDs. CLI ignores override
+config and per-file rule severities for this invocation without changing config files.
+
+Use `aislop scan --explain-scope` to preview selection without running detection engines.
+Add `--verbose` for up to five relative example paths per group or `--json` for the
+versioned report (`schemaVersion: "1"`). JSON fields are `projectRoot` (home redacted),
+`scanMode`, `baseRef`, `languages`, `counts`, `samples`, `exclusions`, and
+`skippedDirectories`. Exclusions group files by built-in directory policy, generated
+filenames, `.gitignore`, `.aislopignore`, user excludes, and include filtering.
+`counts.excluded` counts files only; `skippedDirectories` separately reports pruned
+VCS and dependency stores with `count`, `examples`, and `truncated`. Declaration
+counts are a subset of production selection. Declaration and unsupported counts
+reflect project context even in changed-file mode. SARIF is not supported here.
+
+
+**Unsupported languages**: aislop only analyses the 12 language targets above. If a repo is mostly something else (Swift, Kotlin, …), scoring a handful of incidental files would misrepresent it, so aislop **withholds the score** and says so rather than printing a number off code it never read. `--json` returns `score: null`, `scoreable: false`, and a `coverage` breakdown.
 
 **Per-rule severity**: Override the severity of any rule by id, or turn it off:
 
@@ -172,7 +203,7 @@ const opts = { ...defaults, ...(input || {}) };
 const legacy = doThing(); // aislop-ignore-line
 ```
 
-`aislop-ignore-next-line` covers the line below, `aislop-ignore-line` the line it sits on, and `aislop-ignore-file` (place anywhere in the file) the whole file. Name one or more rules to scope the suppression, or omit them to silence every rule on that line. The directive works in any comment syntax (`//`, `#`, `<!-- -->`). Suppressed findings are removed before scoring, and the run reports how many were silenced.
+`aislop-ignore-next-line` covers the line below, `aislop-ignore-line` (or a bare `aislop-ignore`) the line it sits on, and `aislop-ignore-file` (place anywhere in the file) the whole file. Name one or more rules to scope the suppression, or omit them to silence every rule on that line. The directive works in any comment syntax (`//`, `#`, `<!-- -->`). Suppressed findings are removed before scoring, and the run reports how many were silenced. A misspelled directive such as `aislop-ignore-nextline` suppresses nothing and is reported as `ai-slop/unknown-directive`.
 
 **Ignore whole paths**: Add an `.aislopignore` at the project root (same glob semantics as `exclude`, `#` comments allowed):
 
@@ -206,13 +237,17 @@ aislop fix -d              # detailed fix progress
 aislop fix --safe          # only reversible fixes (imports, comment removal, safe formatters)
 aislop fix -f              # aggressive: deps, unused files
 aislop fix -p              # print an agent handoff prompt
+aislop fix --check "pnpm test"   # opt-in check; a failure rolls back the fix
 ```
+
+`--check` is repeatable. Commands from `fix.checks` in `.aislop/config.yml` run only with explicit `--run-checks` and run first, then each `--check` flag, in the order given. aislop never discovers package scripts. A failed or timed-out check names that command, restores only the files this fix changed, and exits non-zero. See [Configuration](docs/configuration.md#post-fix-project-checks).
+
 
 `--safe` restricts the run to fixes that cannot change behaviour — unused-import removal, import merging, narrative-comment removal, and formatter runs that do not execute project-controlled configuration. Anything that deletes code, rewrites behaviour/attributes, or can load executable formatter configuration (console/dead-code removal, lint autofixes, Ruby/PHP formatter config, unused-declaration and dependency pruning) is skipped, so a `--safe` run is genuinely "apply and commit".
 
 ### Run a local repair agent
 
-`aislop agent` keeps the deterministic scanner in charge while using the coding agent you already have installed. It creates a local git worktree, runs safe fixes, streams a headless Codex / Claude Code / OpenCode repair session, verifies the result with `aislop scan --json`, writes a local session transcript, and leaves the diff for review.
+`aislop agent` keeps the deterministic scanner in charge while using the coding agent you already have installed. It creates a local git worktree, runs safe fixes, streams a headless Codex / Claude Code / OpenCode / Pi repair session, verifies the result with `aislop scan --json`, writes a local session transcript, and leaves the diff for review.
 
 ```bash
 aislop agent providers        # see installed providers and setup hints
@@ -236,6 +271,8 @@ aislop agent apply            # apply a reviewed worktree session later
 aislop agent watch            # stream the latest session transcript
 aislop agent stop             # stop the latest running background session
 ```
+
+Start with `aislop agent plan` to check the provider and repository. An isolated session needs a clean Git checkout with at least one commit. Use `--in-place` only if you want the agent to edit your current checkout directly. If sign-in is unverified, check the provider’s own CLI before starting a session.
 
 No OpenAI or Anthropic API key is requested by `aislop`; provider CLIs use their own existing local auth. A saved provider default lives in `.aislop/agent/provider.json` and is kept out of commits through the repo's local Git exclude. Session transcripts live under `.aislop/agent/sessions/`, and agent sessions/worktrees are also excluded locally. Provider JSONL is normalized in the terminal stream while raw lines stay in the transcript.
 
@@ -285,7 +322,7 @@ aislop uninstall claude                  # alias for hook uninstall
 aislop uninstall hooks --claude          # natural alias for hook uninstall
 ```
 
-Docs: [`/docs/hooks`](https://scanaislop.com/docs/hooks)
+Docs: [`/docs/hooks`](https://scanaislop.com/docs/hooks/)
 
 ### MCP server
 
@@ -310,9 +347,14 @@ Expose aislop as MCP tools for Claude Desktop, Cursor, Codex:
 ```bash
 aislop ci                  # JSON output, exits 1 if score < threshold
 aislop ci --changes --base origin/main  # gate only the files a PR changes
+aislop ci --strict-coverage  # fail on gaps in Git source coverage
 aislop ci --human          # human-friendly CI output
 aislop ci --sarif          # SARIF output for code scanning
+aislop baseline write      # accept current findings; ci then fails only on new ones
+aislop baseline prune      # drop baseline entries for findings you fixed
 ```
+
+Set `ci.baseline: .aislop/ci-baseline.json` after `aislop baseline write` so `scan` and `ci` use it. See [docs/ci.md](docs/ci.md#baseline-fail-only-on-new-findings).
 
 `ci` accepts the same `--changes` / `--staged` / `--base <ref>` scoping as `scan`. Use `--changes --base origin/<target>` to gate a pull request on only the files it touches; the score gate and exit code still apply.
 
@@ -385,13 +427,11 @@ jobs:
       - run: npx --yes aislop@latest ci
 ```
 
-Prefer the Marketplace Action? `@v1` tracks the latest release and `version: latest` keeps the CLI current. Pin `@v0.11.0` and a `version` for reproducible builds:
+Prefer the Marketplace Action? `@v1` runs the latest release. From v0.18.1, pinning a release tag such as `@v0.18.1` (or its commit SHA) runs the matching CLI version, so Dependabot's `github-actions` updates keep it current. Older tags run the latest CLI unless `version` is set.
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: scanaislop/aislop@v1
-  with:
-    version: latest
+- uses: scanaislop/aislop@v0.20.0
 ```
 
 **GitHub code scanning (SARIF)**: emit a SARIF 2.1.0 report and upload it so findings appear in the Security tab:
@@ -465,11 +505,11 @@ Six deterministic engines run in parallel:
 
 | Engine | What it checks | How |
 |---|---|---|
-| **Formatting** | Code style consistency | Biome, ruff, gofmt, cargo fmt, rubocop, php-cs-fixer, dotnet format, clang-format |
-| **Linting** | Language-specific issues | oxlint, ruff, golangci-lint, clippy, expo-doctor, Roslynator, JetBrains InspectCode, cppcheck, clang-tidy |
+| **Formatting** | Code style consistency | Biome, aislop Python engine, gofmt, cargo fmt, rubocop, php-cs-fixer, google-java-format, scalafmt, dotnet format, clang-format |
+| **Linting** | Language-specific issues | oxlint, aislop Python engine, golangci-lint, clippy, expo-doctor, PMD, Checkstyle, Roslynator, JetBrains InspectCode, cppcheck, clang-tidy |
 | **Code Quality** | Complexity and dead code | Function/file size limits, deep nesting, unused files/deps (knip), AST-based unused-declaration removal |
 | **AI Slop** | AI-authored code patterns | Narrative comments, trivial comments, dead patterns, unused imports, `as any`, `console.log` leftovers, TODO stubs, generic names |
-| **Security** | Vulnerabilities and risky code | eval, innerHTML, SQL/shell injection, dependency audits for JavaScript, Python, Rust, Go, and .NET |
+| **Security** | Vulnerabilities and risky code | eval, innerHTML, SQL/shell injection, unsafe deserialization, dependency audits for JavaScript, Python, Rust, Go, and .NET |
 | **Architecture** | Structural rules (opt-in) | Custom import bans, layering rules, required patterns |
 
 See the full [rules reference](docs/rules.md).
@@ -484,7 +524,9 @@ aislop rules are shaped by public scans and benchmark-derived failure modes, not
 
 ## Docs
 
-[Installation](docs/installation.md) · [Commands](docs/commands.md) · [Rules](docs/rules.md) · [Config](docs/configuration.md) · [Scoring](docs/scoring.md) · [CI/CD](docs/ci.md) · [Telemetry](docs/telemetry.md) · [Research program](docs/research-program.md)
+Docs on the website (preferred for search and agents): [start](https://scanaislop.com/docs/) · [commands](https://scanaislop.com/docs/commands/) · [rules](https://scanaislop.com/docs/rules/) · [configure](https://scanaislop.com/docs/configure/) · [scoring](https://scanaislop.com/docs/scoring/) · [CI](https://scanaislop.com/docs/ci/) · [hooks](https://scanaislop.com/docs/hooks/)
+
+In this repo: [Installation](docs/installation.md) · [Commands](docs/commands.md) · [Rules](docs/rules.md) · [Config](docs/configuration.md) · [Scoring](docs/scoring.md) · [CI/CD](docs/ci.md) · [Telemetry](docs/telemetry.md) · [Research program](docs/research-program.md)
 
 ## Community
 
@@ -498,14 +540,22 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). AI assistants: [AGENTS.md](AGENTS.md).
 
 Built on: [Biome](https://biomejs.dev/), [oxlint](https://oxc.rs/), [knip](https://knip.dev/), [ruff](https://docs.astral.sh/ruff/), [golangci-lint](https://golangci-lint.run/), [expo-doctor](https://docs.expo.dev/)
 
+aislop participates in [NVIDIA Inception](https://www.nvidia.com/en-us/startups/) and [PostHog for Startups](https://posthog.com/startups).
+
+<a href="https://www.nvidia.com/en-us/startups/"><img src="assets/nvidia-inception-badge.svg" alt="NVIDIA Inception Program" height="50"></a>
+<a href="https://posthog.com/startups"><picture><source media="(prefers-color-scheme: dark)" srcset="https://brand.posthog.com/badges/posthog-badge-dark.svg"><img src="https://brand.posthog.com/badges/posthog-badge.svg" alt="Built with PostHog" height="50"></picture></a>
+
 ## Contributors
 
 <!-- CONTRIBUTORS-START -->
 - [@daveslutzkin](https://github.com/daveslutzkin)
+- [@ForeverInLaw](https://github.com/ForeverInLaw)
 - [@gtheys](https://github.com/gtheys)
 - [@heavykenny](https://github.com/heavykenny)
 - [@mtschoen](https://github.com/mtschoen)
 - [@myke-awoniran](https://github.com/myke-awoniran)
+- [@notlakshitha](https://github.com/notlakshitha)
+- [@onnimonni](https://github.com/onnimonni)
 - [@swjturay](https://github.com/swjturay)
 - [@yashrajoria](https://github.com/yashrajoria)
 <!-- CONTRIBUTORS-END -->

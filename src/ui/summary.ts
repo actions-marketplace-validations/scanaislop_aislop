@@ -93,7 +93,7 @@ const renderActionRows = (steps: NextStep[], t: Theme): string[] => {
 
 	const labelWidth = Math.max(...actionSteps.map((step) => step.label?.length ?? 0));
 	const commandWidth = Math.max(...actionSteps.map((step) => step.command?.length ?? 0));
-	const lines = [` ${style(t, "bold", "Agent repair plan")}`];
+	const lines = [` ${style(t, "bold", "Next steps")}`];
 	for (const step of actionSteps) {
 		const label = padEnd(step.label ?? "", labelWidth);
 		const command = padEnd(step.command ?? "", commandWidth);
@@ -208,10 +208,16 @@ export const renderStarCta = (deps: SummaryDeps = {}): string => {
 	return `\n ${style(t, "muted", `★ Found this useful? Star us at ${repository}`)}\n`;
 };
 
-export const renderTeamCta = (deps: SummaryDeps = {}): string => {
+export const renderMissingTools = (
+	input: { tools: string[]; invocation: string },
+	deps: SummaryDeps = {},
+): string => {
+	if (input.tools.length === 0) return "";
 	const t = deps.theme ?? defaultTheme;
-	const href = terminalLink("https://scanaislop.com/contact?intent=team-baseline");
-	return `\n ${style(t, "muted", `→ Using aislop with a team? Get a 14-day team baseline at ${href}`)}\n`;
+	const s = deps.symbols ?? defaultSymbols;
+	const warning = `${s.warn} Not fully checked: ${input.tools.join(", ")} not installed`;
+	const hint = `the score excludes those checks; run ${input.invocation} doctor for install steps`;
+	return `\n ${style(t, "warn", warning)}  ${style(t, "muted", hint)}\n`;
 };
 
 export const renderCleanRun = (

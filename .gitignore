@@ -3,6 +3,8 @@ node_modules/
 dist/
 tools/bin/
 tools/analyzers/
+tools/java/
+tools/benchmark-data/
 assets/release-fix-scan.*
 *.tgz
 .DS_Store
@@ -14,3 +16,6 @@ docs/specs/
 .aislop/history.jsonl
 .aislop/hook.lock
 .aislop/baseline.json
+
+/tools/python/*/aislop-python
+/tools/python/*/aislop-python.exe

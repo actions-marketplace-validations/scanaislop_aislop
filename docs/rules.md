@@ -174,7 +174,7 @@ Measures structural complexity, finds dead code, and detects unused dependencies
 | Rule | What it checks |
 |---|---|
 | `complexity/function-too-long` | Functions exceeding configurable line limit (default: 80). For Python, measured by logical body code: the signature, docstrings, comments, and blank lines do not count. `async def` and multi-line wrapped signatures are detected. |
-| `complexity/file-too-large` | Files exceeding configurable line limit (default: 400) |
+| `complexity/file-too-large` | Files exceeding configurable line limit (default: 400, counting every physical line). Both size rules report only past 10% over the limit; see [Quality thresholds](configuration.md#quality-thresholds) for how lines are counted. |
 | `complexity/deep-nesting` | Control-flow nesting beyond threshold (default: 5) |
 | `complexity/too-many-params` | Functions with too many parameters (default: 6). For Python, counts required parameters only: `self`/`cls`, `*args`/`**kwargs`, the `*` / `/` separators, and parameters with a default are not counted. |
 | `code-quality/duplicate-block` | Repeated blocks of implementation code that should usually be extracted or shared |
@@ -188,6 +188,11 @@ Measures structural complexity, finds dead code, and detects unused dependencies
 | `knip/unresolved` | Imports that cannot be resolved |
 | `knip/binaries` | Binaries used but not declared in package.json |
 | `knip/duplicates` | Duplicate exports reported by knip |
+| `knip/skipped` | Info: the knip checks above did not run, either because the project has not set knip up (no knip dependency, knip config file or `"knip"` key in package.json) or because knip failed or timed out |
+
+The knip rules run only for projects that use knip: knip is listed as a dependency, or the project has a knip config file (`knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts`, `knip.config.js`) or a `"knip"` key in package.json. aislop always runs its own bundled knip, never a copy installed in the scanned project. Without that setup, knip cannot tell which files are entry points and reports test and example folders as unused.
+
+Set `quality.knip` in `.aislop/config.yml` to change this: `auto` (the default) is the behaviour above, `always` runs the bundled knip on every JavaScript or TypeScript project even without that setup, and `off` never runs knip and reports no `knip/skipped`. Knip loads the project's config files, so `always` runs code from the scanned repository.
 
 ## AI Slop
 
@@ -197,7 +202,7 @@ The rules that make aislop unique. These catch the patterns AI assistants leave 
 |---|---|---|
 | `ai-slop/trivial-comment` | warning | Comments restating the code (`// Import React`, `// Return the value`) |
 | `ai-slop/narrative-comment` | warning | Decorative separators, phase/section headers, JSDoc preambles without meaningful tags (caught on top-level *and* interface/type members), cross-reference commentary, and longer prose blocks that carry an AI-narration signal (a restatement opener or step-by-step narration). Length alone is not flagged. |
-| `ai-slop/swallowed-exception` | error | Empty catch blocks, catch blocks that only log (JS/TS/Python/Go/Ruby/Java/C#) |
+| `ai-slop/swallowed-exception` | error | Empty catch blocks, catch blocks that only log (JS/TS/Python/Go/Ruby/Java/C#); Scala discarded catches are warnings |
 | `ai-slop/silent-recovery` | warning | Catch blocks that log without including the caught error and then continue; Python logging calls that attach the traceback are exempt (see notes below the table) |
 | `ai-slop/meta-comment` | warning | Comments about implementation phases, agent behavior, or generated-code process instead of the code itself |
 | `ai-slop/hidden-fallback` | warning | JS/TS fallback logic that turns missing counts, failed diagnostics, or impossible states into safe-looking values without surfacing the missing input or failure |
@@ -210,12 +215,14 @@ The rules that make aislop unique. These catch the patterns AI assistants leave 
 | `ai-slop/unused-css` | warning | Custom CSS/SCSS classes defined in stylesheets but referenced nowhere in the project (className/`cn`/`clsx`/template literals/`data-*`/HTML/JSX). Tailwind/utility-looking classes are skipped, and any class whose name appears as a substring in any source string (e.g. an interpolation prefix like `ui-`) is spared. Project-wide pass; conservative by design. |
 | `ai-slop/console-leftover` | warning | `console.log`/`debug`/`info` left in production code |
 | `ai-slop/todo-stub` | info | Unresolved, untracked TODO/FIXME/HACK comments (a TODO that links a tracking issue is spared) |
-| `ai-slop/unreachable-code` | warning | Code after `return`/`throw` statements |
+| `ai-slop/unreachable-code` | warning | Code after an unconditional exit, including simple Python return, raise, break and continue statements |
 | `ai-slop/constant-condition` | warning | `if (true)`, `if (false)`, `if (0)` |
 | `ai-slop/empty-function` | info | Empty function bodies |
 | `ai-slop/unsafe-type-assertion` | warning | `as any` in TypeScript |
 | `ai-slop/double-type-assertion` | warning | `as unknown as X` pattern |
 | `ai-slop/ts-directive` | info | `@ts-ignore` / `@ts-expect-error` usage |
+| `ai-slop/unknown-directive` | warning | `aislop-ignore-*` comments with an unrecognised scope (for example `aislop-ignore-nextline`), which suppress nothing. Checked in JS/TS, Python, Go, C#, and C/C++ files, where string literals can be told apart from comments. |
+| `ai-slop/duplicate-requirement` | warning | Identical bare package names or exact pins in one Python requirements file |
 | `ai-slop/duplicate-import` | warning | Multiple imports from the same module that should be merged |
 | `ai-slop/hardcoded-url` | warning | Environment-specific URLs hardcoded in production code instead of env/config; Python docstring content is exempt (see notes below the table) |
 | `ai-slop/hardcoded-id` | warning | Provider/project IDs hardcoded in production code instead of env/config |
@@ -241,6 +248,8 @@ The rules that make aislop unique. These catch the patterns AI assistants leave 
 | `ai-slop/csharp-null-forgiving` | warning | C# null-forgiving `!` operator silencing nullable warnings instead of handling null |
 | `ai-slop/csharp-console-leftover` | warning | C# `Console.*` / `Debug.*` / `Trace.*` output left in library code |
 | `ai-slop/csharp-broad-catch` | warning | C# `catch (Exception)` that catches everything (non-empty, non-rethrow) instead of the specific type(s) it can handle |
+| `ai-slop/java-broad-throws` | warning | Java method declaring `throws Exception` / `throws Throwable` instead of the specific checked exceptions (`main`, `close`, `call`, and tests are exempt) |
+| `ai-slop/scala-broad-catch` | warning | Scala catch clause handling `Throwable` / `Exception` instead of the specific exception types it can recover from (clauses that rethrow are exempt) |
 | `ai-slop/csharp-linq-count` | warning | C# `.Count() > 0` / `.Count() == 0` enumerating a whole sequence where `.Any()` short-circuits |
 | `ai-slop/csharp-index-loop` | warning | C# index `for` loop over `.Length`/`.Count` that reads more clearly as `foreach` |
 | `ai-slop/csharp-if-ladder` | warning | C# chain of 4+ if/else-if branches comparing one value against constants (a `switch` in disguise) |
@@ -290,8 +299,9 @@ across several lines are read as one statement, so it makes no difference
 which line an argument sits on. Any other
 `exc_info` value (a variable, an expression) stays exempt rather than guessed
 at, since deciding its value would mean evaluating Python. The keyword is
-only recognised as code, so a message that mentions `exc_info=False` in its
-text does not cancel the exemption.
+only recognised as code in the logging call's own arguments, so neither a
+message that mentions `exc_info=False` nor a helper called with it inside
+those arguments cancels the exemption.
 
 ## Security
 
@@ -307,8 +317,11 @@ Finds secrets, risky constructs, and vulnerable dependencies.
 | `security/shell-injection` | User input in command execution (JS/TS/Python, C#, C/C++ `system`/`popen`) |
 | `security/unsafe-deserialization` | Legacy .NET formatters (`BinaryFormatter`, `SoapFormatter`, ...) that deserialize arbitrary types |
 | `security/unsafe-c-call` | Memory-unsafe C string functions (`gets`, `strcpy`, `strcat`, `sprintf`) |
-| `security/vulnerable-dependency` | npm/pip/cargo/go dependency audit |
+| `security/vulnerable-dependency` | npm/pip/cargo/go/.NET audits and optional Java/Scala OWASP Dependency-Check reports |
 | `security/dependency-audit-skipped` | Dependency audit could not run because tooling or lockfile context was missing |
+| `security/jvm-analysis-failed` | An explicitly enabled JVM tool or configured report import did not complete; this is an error and fails CI |
+
+Optional JVM analysis also emits `spotbugs/<rule-id>` diagnostics from compiled Java and Scala classes, including find-sec-bugs results. See [JVM analysis](jvm-analysis.md) for setup and trust controls.
 
 ## Architecture (opt-in)
 
@@ -336,3 +349,10 @@ See [examples/architecture-rules.yml](../examples/architecture-rules.yml) for a 
 | PHP | php-cs-fixer | -- | complexity | Comments | Secrets |
 | C# | -- | jb inspectcode + Roslynator (optional, each independently togglable) | complexity | NotImplementedException, redundant XML-doc, async, exceptions, comments | Secrets |
 | C/C++ | clang-format (requires `.clang-format`) | cppcheck + clang-tidy (clang-tidy requires `compile_commands.json`) | complexity | Not-implemented stubs, using-namespace-std in headers, C-style casts, manual delete, iostream leftovers | Secrets |
+| Scala | scalafmt (requires `.scalafmt.conf`) | -- | File size | Imports, exceptions, console leftovers, broad catch, comments | Secrets, SQL/shell injection, deserialization |
+
+Scala detection is lexical. Catch checks cover braced, indentation-based, and mixed
+handlers, including nested case boundaries and multiline guards. Unused-import checks
+are conservative and limited to explicit Java imports. Scala imports, wildcards,
+given imports, and unsupported syntax need compiler-aware analysis. See
+[Scala coverage and beta readiness](scala-support.md) for current limits and validation.

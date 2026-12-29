@@ -1,19 +1,22 @@
+import { collectMissingTools } from "../engines/missing-tools.js";
 import type { Diagnostic, EngineResult } from "../engines/types.js";
 import { summarizeFindingAssessments } from "../output/finding-assessment.js";
 import { renderDiagnostics } from "../output/terminal.js";
 import { renderHeader } from "../ui/header.js";
 import { detectInvocation } from "../ui/invocation.js";
+import { renderShareBlock, renderShareHint, type ShareInput } from "../ui/share.js";
 import {
 	type BreakdownSummary,
 	type NextStep,
 	renderCleanRun,
+	renderMissingTools,
 	renderStarCta,
 	renderSummary,
-	renderTeamCta,
 } from "../ui/summary.js";
 import { createSymbols } from "../ui/symbols.js";
 import { createTheme } from "../ui/theme.js";
 import { APP_VERSION } from "../version.js";
+import { renderBaselineSummary, type ScanBaselineSummary } from "./scan-baseline.js";
 
 const BREAKDOWN_TOP_N = 10;
 
@@ -55,41 +58,42 @@ const computeBreakdown = (diagnostics: Diagnostic[]): BreakdownSummary => {
 
 const buildScanNextSteps = (input: {
 	invocation: string;
-	errors: number;
-	warnings: number;
+	needsReview: boolean;
 	fixable: number;
 	hasVulnerableDeps: boolean;
 }): NextStep[] => {
 	const nextSteps: NextStep[] = [];
-	if (input.errors + input.warnings > 0) {
+	if (input.fixable > 0) {
 		nextSteps.push(
+			{
+				emphasis: "primary",
+				label: "Preview",
+				command: `${input.invocation} fix --dry-run`,
+				detail: "review changes without editing files",
+			},
+			{
+				emphasis: "primary",
+				label: "Auto-fix",
+				command: `${input.invocation} fix`,
+				detail: `auto-fix ${input.fixable} issue${input.fixable === 1 ? "" : "s"}`,
+			},
+		);
+	}
+	if (input.needsReview) {
+		nextSteps.push(
+			{
+				emphasis: "muted",
+				label: "Plan",
+				command: `${input.invocation} agent plan`,
+				detail: "check provider and Git setup",
+			},
 			{
 				emphasis: "primary",
 				label: "Agent",
 				command: `${input.invocation} agent`,
 				detail: "run a local worktree repair session",
 			},
-			{
-				emphasis: "primary",
-				label: "Provider",
-				command: `${input.invocation} agent --provider codex`,
-				detail: "or use --provider claude/opencode",
-			},
-			{
-				emphasis: "muted",
-				label: "Preview",
-				command: `${input.invocation} agent plan`,
-				detail: "preview provider, worktree, findings, and publish actions",
-			},
 		);
-	}
-	if (input.fixable > 0) {
-		nextSteps.push({
-			emphasis: "primary",
-			label: "Auto-fix",
-			command: `${input.invocation} fix`,
-			detail: `auto-fix ${input.fixable} issue${input.fixable === 1 ? "" : "s"}`,
-		});
 	}
 	if (input.hasVulnerableDeps) {
 		nextSteps.push({
@@ -114,7 +118,9 @@ interface BuildScanRenderInput {
 	verbose: boolean;
 	includeHeader?: boolean;
 	printBrand?: boolean;
-	showPilotInvitation?: boolean;
+	showShareHint?: boolean;
+	share?: ShareInput;
+	baseline?: ScanBaselineSummary;
 }
 
 export const buildScanRender = (input: BuildScanRenderInput): string => {
@@ -145,20 +151,26 @@ export const buildScanRender = (input: BuildScanRenderInput): string => {
 		(d) => d.rule === "security/vulnerable-dependency",
 	);
 
-	const cta =
-		input.printBrand === false
-			? ""
-			: input.showPilotInvitation === true
-				? renderTeamCta(deps)
-				: errors + warnings === 0
-					? renderStarCta(deps)
-					: "";
+	const shareNotice = input.share
+		? renderShareBlock(input.share, deps)
+		: input.showShareHint === true
+			? renderShareHint(invocation, deps)
+			: "";
+	const cta = input.printBrand === false || errors + warnings > 0 ? "" : renderStarCta(deps);
+
+	const baselineNotice = input.baseline
+		? renderBaselineSummary(input.baseline, invocation, deps)
+		: "";
+	const missingTools = renderMissingTools(
+		{ tools: collectMissingTools(input.results), invocation },
+		deps,
+	);
 
 	if (input.diagnostics.length === 0 && input.score.score === 100) {
 		return `${header}${renderCleanRun(
 			{ score: input.score.score, label: input.score.label, elapsedMs: input.elapsedMs },
 			deps,
-		)}${cta}`;
+		)}${missingTools}${baselineNotice}${shareNotice}${cta}`;
 	}
 
 	const diagBlock =
@@ -176,8 +188,7 @@ export const buildScanRender = (input: BuildScanRenderInput): string => {
 			elapsedMs: input.elapsedMs,
 			nextSteps: buildScanNextSteps({
 				invocation,
-				errors,
-				warnings,
+				needsReview: input.diagnostics.some((d) => !d.fixable && d.severity !== "info"),
 				fixable,
 				hasVulnerableDeps,
 			}),
@@ -188,5 +199,5 @@ export const buildScanRender = (input: BuildScanRenderInput): string => {
 		deps,
 	);
 
-	return `${header}${diagBlock}${summary}${cta}`;
+	return `${header}${diagBlock}${summary}${missingTools}${baselineNotice}${shareNotice}${cta}`;
 };

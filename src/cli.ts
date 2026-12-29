@@ -4,17 +4,27 @@ import { registerAgentCommand } from "./cli/agent-command.js";
 import { registerHookAliases, registerHookCommand } from "./cli/hook-command.js";
 import { registerExtraCommands } from "./cli-extra-commands.js";
 import { FIX_AGENT_FLAGS, matchFixAgent } from "./cli-fix-agents.js";
-import { commaSeparatedParser, noFlagsPassed, runScan, type ScanFlags } from "./cli-scan.js";
+import {
+	commaSeparatedParser,
+	loadRunConfig,
+	noFlagsPassed,
+	runScan,
+	type ScanFlags,
+} from "./cli-scan.js";
 import { ciCommand } from "./commands/ci.js";
 import { doctorCommand } from "./commands/doctor.js";
 import { fixCommand } from "./commands/fix.js";
+import { collectCheckOption } from "./commands/fix-checks.js";
 import { initCommand } from "./commands/init.js";
 import { interactiveCommand } from "./commands/interactive.js";
 import { loadConfig } from "./config/index.js";
+import { RUFF_MODES, type RuffMode } from "./config/schema.js";
 import {
 	ensureInstallId,
+	type FailedStage,
 	flushTelemetry,
 	isTelemetryDisabled,
+	reportFatalError,
 	resolveInstallIdPath,
 	track,
 	withCommandLifecycle,
@@ -23,6 +33,7 @@ import { renderRootHelp } from "./ui/home.js";
 import { log } from "./ui/logger.js";
 import { suggestClosest } from "./ui/suggest.js";
 import { maybeNotifyUpdate } from "./update-notifier.js";
+import { ignoreBrokenPipes } from "./utils/broken-pipe.js";
 import { killActiveChildren } from "./utils/subprocess.js";
 import { APP_VERSION } from "./version.js";
 
@@ -35,6 +46,24 @@ const handleTerminationSignal = (): void => {
 };
 process.on("SIGINT", handleTerminationSignal);
 process.on("SIGTERM", handleTerminationSignal);
+
+const safeTelemetryConfig = () => {
+	try {
+		return loadConfig(process.cwd()).telemetry;
+	} catch {
+		return undefined;
+	}
+};
+
+ignoreBrokenPipes();
+
+const exitOnFatal = (error: unknown, stage: FailedStage): void => {
+	console.error(error);
+	void reportFatalError(error, stage, safeTelemetryConfig()).finally(() => process.exit(1));
+};
+
+process.on("uncaughtException", (error) => exitOnFatal(error, "uncaught_exception"));
+process.on("unhandledRejection", (reason) => exitOnFatal(reason, "unhandled_rejection"));
 
 const fireInstalledOnce = (): void => {
 	if (isTelemetryDisabled(loadConfig(process.cwd()).telemetry)) return;
@@ -56,18 +85,32 @@ const shouldRenderPlainVersion = (): boolean => {
 	return args.length === 1 && ["-V", "-v", "--version", "version"].includes(args[0] ?? "");
 };
 
+const ruffOption = () =>
+	new Option("--ruff <mode>", "Python lint and format engine").choices([...RUFF_MODES]);
+
 const program = new Command()
 	.name("aislop")
 	.description("The quality gate for agentic coding.")
 	.version(APP_VERSION, "-v, --version")
 	.argument("[directory]", "directory to scan when no command is passed", ".")
+	.addOption(ruffOption())
 	.option("--changes", "only scan changed files (git diff)")
 	.option("--staged", "only scan staged files")
 	.option("--base <ref>", "diff base for --changes, e.g. origin/main (default HEAD)")
 	.option("-d, --verbose", "show file details per rule")
 	.option("--json", "output JSON instead of terminal UI")
+	.option(
+		"--jvm-security",
+		"explicitly run configured JVM security tools on trusted compiled artifacts",
+	)
 	.option("--sarif", "output SARIF 2.1.0 (for GitHub code scanning)")
 	.option("--format <format>", "output format: json or sarif")
+	.option(
+		"--ignore <rules>",
+		"disable rule IDs for this scan (comma-separated or repeatable)",
+		commaSeparatedParser,
+		[],
+	)
 	.option(
 		"--exclude <patterns>",
 		"comma-separated or repeatable list of paths and files to exclude",
@@ -79,6 +122,10 @@ const program = new Command()
 		"comma-separated or repeatable list of paths and files to include",
 		commaSeparatedParser,
 		[],
+	)
+	.option(
+		"--explain-scope",
+		"print the file scope a scan would use, then exit before detection engines",
 	)
 	.showSuggestionAfterError()
 	.action(async (directory: string, flags: ScanFlags) => {
@@ -96,13 +143,25 @@ const program = new Command()
 program
 	.command("scan [directory]")
 	.description("Score a project and print findings")
+	.addOption(ruffOption())
 	.option("--changes", "only scan changed files")
 	.option("--staged", "only scan staged files")
 	.option("--base <ref>", "diff base for --changes, e.g. origin/main (default HEAD)")
 	.option("-d, --verbose", "show file details per rule")
 	.option("--json", "output JSON")
+	.option(
+		"--jvm-security",
+		"explicitly run configured JVM security tools on trusted compiled artifacts",
+	)
 	.option("--sarif", "output SARIF 2.1.0 (for GitHub code scanning)")
 	.option("--format <format>", "output format: json or sarif")
+	.option(
+		"--ignore <rules>",
+		"disable rule IDs for this scan (comma-separated or repeatable)",
+		commaSeparatedParser,
+		[],
+	)
+	.option("--share", "print a public report link and README badge for this GitHub repo")
 	.option(
 		"--exclude <patterns>",
 		"comma-separated or repeatable list of paths and files to exclude",
@@ -115,6 +174,10 @@ program
 		commaSeparatedParser,
 		[],
 	)
+	.option(
+		"--explain-scope",
+		"print the file scope a scan would use, then exit before detection engines",
+	)
 	.action(async (directory = ".", _flags, command) => {
 		await runScan(directory, command.optsWithGlobals() as ScanFlags);
 	});
@@ -122,6 +185,7 @@ program
 const fixProgram = program
 	.command("fix [directory]")
 	.description("Auto-fix findings or hand off to a coding agent")
+	.addOption(ruffOption())
 	.option("-d, --verbose", "show detailed fix progress")
 	.option("-f, --force", "run aggressive fixes (audit and framework dependency alignment)")
 	.option(
@@ -132,13 +196,29 @@ const fixProgram = program
 	.addOption(new Option("--changes", "only fix changed files (git diff)").conflicts("staged"))
 	.addOption(new Option("--staged", "only fix staged files").conflicts("changes"))
 	.option("--base <ref>", "diff base for --changes, e.g. origin/main (default HEAD)")
-	.option("-p, --prompt", "print a prompt for your coding agent to fix remaining issues");
+	.option("-p, --prompt", "print a prompt for your coding agent to fix remaining issues")
+	.option("--run-checks", "explicitly enable project commands from config fix.checks")
+	.option(
+		"--check <command>",
+		"run this project check after fixes; repeat for more (enabled config checks run first)",
+		collectCheckOption,
+		[],
+	)
+	.option(
+		"--check-timeout <ms>",
+		"per-command timeout in milliseconds for project checks (default 120000)",
+	);
 
 for (const a of FIX_AGENT_FLAGS) fixProgram.option(`--${a.flag}`, a.help);
 
 fixProgram.action(async (directory = ".", _flags, command) => {
-	const flags = command.optsWithGlobals() as Record<string, boolean | undefined>;
-	const { exitCode } = await fixCommand(directory, loadConfig(directory), {
+	const flags = command.optsWithGlobals() as Record<
+		string,
+		boolean | string | string[] | undefined
+	> & { ruff?: RuffMode };
+	const checkTimeoutRaw = flags.checkTimeout;
+	const checkList = flags.check;
+	const { exitCode } = await fixCommand(directory, loadRunConfig(directory, flags.ruff), {
 		verbose: Boolean(flags.verbose),
 		force: Boolean(flags.force),
 		safe: Boolean(flags.safe),
@@ -147,7 +227,10 @@ fixProgram.action(async (directory = ".", _flags, command) => {
 		staged: Boolean(flags.staged),
 		base: typeof flags.base === "string" ? flags.base : undefined,
 		prompt: Boolean(flags.prompt),
-		agent: matchFixAgent(flags),
+		agent: matchFixAgent(flags as Record<string, boolean | undefined>),
+		checks: Array.isArray(checkList) ? checkList : undefined,
+		runChecks: Boolean(flags.runChecks),
+		checkTimeoutMs: typeof checkTimeoutRaw === "string" ? Number(checkTimeoutRaw) : undefined,
 	});
 	if (exitCode !== 0) {
 		await flushTelemetry();
@@ -188,12 +271,17 @@ program
 		);
 	});
 
-const ciProgram = program.command("ci [directory]").description("Run the quality gate for CI");
+const ciProgram = program
+	.command("ci [directory]")
+	.description("Run the quality gate for CI")
+	.addOption(ruffOption());
 
 const CI_OPTIONS: [flag: string, description: string][] = [
+	["--jvm-security", "explicitly run configured JVM security tools on trusted compiled artifacts"],
 	["--changes", "only gate files changed vs --base (or HEAD)"],
 	["--staged", "only gate staged files"],
 	["--base <ref>", "diff base for --changes, e.g. origin/main (default HEAD)"],
+	["--strict-coverage", "fail on unsupported, generated or excluded source in the Git scope"],
 	["--human", "render the human-friendly scan design instead of JSON"],
 	["--sarif", "output SARIF 2.1.0 (for GitHub code scanning)"],
 	["--format <format>", "output format: json or sarif"],
@@ -206,15 +294,27 @@ ciProgram.action(async (directory = ".", _flags, command) => {
 		staged?: boolean;
 		base?: string;
 		human?: boolean;
+		strictCoverage?: boolean;
+		ruff?: RuffMode;
+		jvmSecurity?: boolean;
+		include?: string[];
+		exclude?: string[];
 		sarif?: boolean;
 		format?: string;
 	};
-	const config = loadConfig(directory);
-	const { exitCode } = await ciCommand(directory, config, {
+	const config = loadRunConfig(directory, flags.ruff);
+	const scopedConfig = {
+		...config,
+		include: [...config.include, ...(flags.include ?? [])],
+		exclude: [...config.exclude, ...(flags.exclude ?? [])],
+	};
+	const { exitCode } = await ciCommand(directory, scopedConfig, {
 		changes: Boolean(flags.changes),
 		staged: Boolean(flags.staged),
 		base: flags.base,
 		human: Boolean(flags.human),
+		strictCoverage: Boolean(flags.strictCoverage),
+		jvmSecurity: Boolean(flags.jvmSecurity),
 		sarif: Boolean(flags.sarif) || flags.format === "sarif",
 	});
 	if (exitCode !== 0) {
@@ -259,4 +359,4 @@ const main = async () => {
 	await maybeNotifyUpdate();
 };
 
-main();
+main().catch((error) => exitOnFatal(error, "main"));

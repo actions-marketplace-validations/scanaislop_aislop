@@ -14,6 +14,8 @@ const SOURCE_EXTENSIONS = new Set([
 	".rs",
 	".rb",
 	".java",
+	".scala",
+	".sc",
 	".php",
 	".cs",
 	".c",
@@ -159,11 +161,18 @@ export const hasAllowedSourceExtension = (
 ): boolean =>
 	SOURCE_EXTENSIONS.has(path.extname(filePath)) || extraExtensions.has(path.extname(filePath));
 
+const JVM_SOURCE_ROOT_RE = /(?:^|\/)src\/[^/]+\/(?:java|kotlin|scala)\//;
+
+export const directoryPathToCheck = (normalized: string): string => {
+	const root = JVM_SOURCE_ROOT_RE.exec(normalized);
+	return root ? normalized.slice(0, root.index + root[0].length) : normalized;
+};
+
 export const isInExcludedDirectory = (
 	filePath: string,
 	excludedDirectories: readonly string[],
 ): boolean => {
-	const normalized = filePath.toLowerCase();
+	const normalized = directoryPathToCheck(filePath.toLowerCase());
 	return excludedDirectories.some(
 		(directory) =>
 			normalized === directory ||
